@@ -10,10 +10,13 @@ export interface Target {
   dist: number;
   /** 要走進的橫向位置；從正面走來的怪一開始就在上面 */
   readonly lane: number;
-  readonly w: number;
-  readonly h: number;
+  /** 河豚會越打越大 */
+  w: number;
+  h: number;
   /** 每秒前進的深度 */
   readonly speed: number;
+  /** 只有橫著走的怪才有：每秒橫移的距離，走到 lane 就離場 */
+  readonly pace?: number;
   age: number;
   /** 外觀變化，0 到 1，不影響規則 */
   readonly look: number;
@@ -63,7 +66,7 @@ export type GameEvent =
   | ({ type: 'launch'; player: number } & Aim)
   | ({ type: 'impact'; player: number } & Aim)
   | { type: 'boss'; stage: 'enter' | 'tap' | 'broken' | 'gone' }
-  | { type: 'bossHit'; player: number; hits: number; tickets: number }
+  | { type: 'bossHit'; player: number; hits: number; tickets: number; arm?: number }
   | { type: 'mission'; player: number; tickets: number }
   | { type: 'lamp'; player: number; lamps: number }
   | { type: 'jackpot'; stage: 'enter' | 'shoot' | 'won' | 'gone'; tickets: number }

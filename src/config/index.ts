@@ -1,9 +1,11 @@
 /** 所有遊戲數值。調整平衡只改這裡，改完跑 `npm run balance`。 */
 
-export type MonsterKind = 'office' | 'rider' | 'gas' | 'fat';
+export type MonsterKind = 'office' | 'rider' | 'gas' | 'fat' | 'crab' | 'puffer';
 export type TargetKind = MonsterKind | 'crate' | 'airdrop';
 export type SpecialWeapon = 'gatling' | 'shotgun' | 'lightning';
 export type WeaponKind = 'pistol' | SpecialWeapon;
+export type BossKind = 'tea' | 'octopus';
+export type SceneId = 'street' | 'harbor';
 
 interface Body {
   hp: number;
@@ -15,6 +17,12 @@ export interface MonsterSpec extends Body {
   tickets: number;
   /** 走完全程的秒數 */
   cross: number;
+  /** 橫著走的怪：每秒橫移距離。不往前走，從一側穿越到另一側 */
+  sidle?: number;
+  /** 越打越大：滿血和快倒下時的大小倍數 */
+  grow?: [number, number];
+  /** 打倒時爆炸 */
+  burst?: boolean;
 }
 export interface WeaponSpec {
   /** 每秒射擊次數；每次扣 1 發子彈 */
@@ -36,7 +44,7 @@ export const CONFIG = {
   spawn: {
     every: 0.33,
     cap: 24,
-    weights: { office: 60, rider: 20, gas: 10, fat: 4 } as Record<MonsterKind, number>,
+    weights: { office: 60, rider: 20, gas: 10, fat: 4 } as Partial<Record<MonsterKind, number>>,
   },
 
   /** 一部分的怪從兩側攤位間鑽出來，街道中段才熱鬧。speed 是每秒橫移距離 */
@@ -47,8 +55,10 @@ export const CONFIG = {
   monsters: {
     office: { hp: 2, tickets: 1, cross: 13, w: 130, h: 268 },
     rider: { hp: 1, tickets: 1, cross: 7, w: 140, h: 266 },
-    gas: { hp: 8, tickets: 4, cross: 13, w: 150, h: 282 },
+    gas: { hp: 8, tickets: 4, cross: 13, w: 150, h: 282, burst: true },
     fat: { hp: 16, tickets: 8, cross: 16, w: 200, h: 300 },
+    crab: { hp: 2, tickets: 2, cross: Infinity, sidle: 280, w: 190, h: 140 },
+    puffer: { hp: 8, tickets: 4, cross: 13, w: 190, h: 220, grow: [0.6, 1.25], burst: true },
   } as Record<MonsterKind, MonsterSpec>,
 
   /** 箱子和空投的 every 是開槍秒數（每一槍的冷卻時間加總）。停火不會有補給，才不能靠等補給一直玩 */
@@ -71,14 +81,24 @@ export const CONFIG = {
   /** 狂熱導彈：need 是充滿所需彩票，guard 是剛切換時放開不算的秒數，radius 是準星平面上的圈（畫面高 720 時的像素） */
   rocket: { need: 50, aimSeconds: 5, guard: 0.5, flight: 0.9, radius: 80, damage: 16 },
 
-  /** 珍奶魔王。every 是射擊秒數，停火超過 idleAfter 秒就不累積；holdRate 是按住不放時每秒算幾下 */
+  /** 魔王。every 是射擊秒數，停火超過 idleAfter 秒就不累積。tapSeconds 和之後的只給珍奶魔王用，holdRate 是按住不放時每秒算幾下 */
   boss: {
+    kind: 'tea' as BossKind,
     every: 45, idleAfter: 1, enterSeconds: 1.5, tapSeconds: 5, restSeconds: 0.5,
     hitsPerTicket: 2, maxTickets: 15, breakHits: 30, breakBonus: 5, holdRate: 3,
   },
 
+  /** 章魚燒魔王：同時亮 lit 顆，亮 up 秒就換位置，射中 need 顆擊破。座標在準星平面上（畫面高 720 時的像素），直式手機只看得到左右各 320 */
+  octopus: {
+    seconds: 8, rate: 4, lit: 3, up: 1.6, need: 10, tickets: 2, bonus: 5, r: 42,
+    spots: [
+      { u: -230, v: 250 }, { u: -265, v: 130 }, { u: -215, v: 20 }, { u: -100, v: -40 },
+      { u: 100, v: -40 }, { u: 215, v: 20 }, { u: 265, v: 130 }, { u: 230, v: 250 },
+    ],
+  },
+
   /** 收集任務：每題兩種怪，pause 是完成後隔多久換題 */
-  mission: { tickets: 10, pause: 2, need: { office: 12, rider: 6, gas: 3, fat: 1 } as Record<MonsterKind, number> },
+  mission: { tickets: 10, pause: 2, need: { office: 12, rider: 6, gas: 3, fat: 1 } as Partial<Record<MonsterKind, number>> },
 
   /** 電腦隊友。gap 是平均幾秒開一槍；near 是離你的準星多近就不碰；claim 是你打中過的怪保留幾秒；side 是偏好的街道左右側 */
   ally: {
@@ -101,3 +121,14 @@ export const CONFIG = {
 };
 
 export type GameConfig = typeof CONFIG;
+
+/** 每個場景就是一份設定；漁港只換怪、任務和魔王 */
+export const SCENES: Record<SceneId, GameConfig> = {
+  street: CONFIG,
+  harbor: {
+    ...CONFIG,
+    spawn: { ...CONFIG.spawn, weights: { office: 60, crab: 20, puffer: 10, fat: 4 } },
+    mission: { ...CONFIG.mission, need: { office: 12, crab: 4, puffer: 3, fat: 1 } },
+    boss: { ...CONFIG.boss, kind: 'octopus' },
+  },
+};

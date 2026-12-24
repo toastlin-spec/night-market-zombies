@@ -40,6 +40,6 @@ export class Mission {
     const kinds = Object.keys(need) as MonsterKind[];
     const first = Math.floor(this.rng() * kinds.length);
     const second = (first + 1 + Math.floor(this.rng() * (kinds.length - 1))) % kinds.length;
-    return [first, second].map((i) => ({ kind: kinds[i]!, need: need[kinds[i]!], done: 0 }));
+    return [first, second].map((i) => ({ kind: kinds[i]!, need: need[kinds[i]!]!, done: 0 }));
   }
 }

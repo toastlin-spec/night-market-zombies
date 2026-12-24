@@ -1,6 +1,6 @@
 import { Ally } from './ally';
 import { CONFIG, type GameConfig, type MonsterKind, type SpecialWeapon, type TargetKind, type WeaponKind } from '../config';
-import { Boss } from './boss';
+import { createBoss, Octopus, type TeaBoss } from './boss';
 import { inCircle, isMonster, pickTarget, within } from './geometry';
 import { Jackpot } from './jackpot';
 import { Ledger } from './ledger';
@@ -48,7 +48,7 @@ export class Game {
   readonly players: Player[] = [];
   /** 真人；補給、魔王、結束條件都只看他們 */
   readonly humans: readonly Player[];
-  readonly boss: Boss;
+  readonly boss: TeaBoss | Octopus;
   readonly jackpot: Jackpot;
   targets: Target[] = [];
   phase: 'playing' | 'over' = 'playing';
@@ -67,7 +67,7 @@ export class Game {
   constructor(opts: { seed: number; config?: GameConfig; playerCount?: number; allies?: number }) {
     this.config = opts.config ?? CONFIG;
     this.rng = createRng(opts.seed);
-    this.boss = new Boss(this.config);
+    this.boss = createBoss(this.config, this.rng);
     this.jackpot = new Jackpot(this.config, this.rng);
     this.crateIn = this.rollCrateGap();
     this.airdropIn = this.config.airdrop.every;
@@ -138,22 +138,27 @@ export class Game {
   spawn(kind: TargetKind, at: Partial<Pick<Target, 'x' | 'y' | 'dist'>> & { from?: 'side' } = {}): Target {
     const { street, airdrop, crate, monsters, side } = this.config;
     const air = kind === 'airdrop';
-    const body = air ? airdrop : kind === 'crate' ? crate : monsters[kind];
+    const spec = isMonster(kind) ? monsters[kind] : undefined;
+    const body = spec ?? (air ? airdrop : crate);
     const half = air ? airdrop.halfWidth : street.halfWidth;
     const lane = at.x ?? (this.rng() * 2 - 1) * half;
-    const aside = at.from === 'side';
+    const sidle = spec?.sidle;
+    const aside = at.from === 'side' || sidle !== undefined;
+    const edge = Math.sign(lane || 1) * side.x;
+    const size = spec?.grow?.[0] ?? 1;
     const start = air ? airdrop.dist : aside ? side.minDist + this.rng() * (side.maxDist - side.minDist) : street.far;
     const target: Target = {
       id: this.nextId++,
       kind,
       hp: body.hp,
-      x: aside ? Math.sign(lane || 1) * side.x : lane,
-      lane,
+      x: sidle !== undefined ? at.x ?? edge : aside ? edge : lane,
+      lane: sidle !== undefined ? -edge : lane,
       y: at.y ?? (air ? airdrop.fromY : 0),
       dist: at.dist ?? start,
-      w: body.w,
-      h: body.h,
+      w: body.w * size,
+      h: body.h * size,
       speed: 'cross' in body ? (street.far - street.near) / body.cross : 0,
+      ...(sidle !== undefined && { pace: sidle }),
       age: 0,
       look: this.rng(),
     };
@@ -231,8 +236,8 @@ export class Game {
       } else {
         t.dist -= t.speed * DT;
         const off = t.lane - t.x;
-        if (off !== 0) t.x += Math.sign(off) * Math.min(Math.abs(off), side.speed * DT);
-        if (t.dist <= street.near) gone.push(t);
+        if (off !== 0) t.x += Math.sign(off) * Math.min(Math.abs(off), (t.pace ?? side.speed) * DT);
+        if (t.dist <= street.near || (t.pace !== undefined && t.x === t.lane)) gone.push(t);
       }
     }
     for (const t of gone) {
@@ -245,11 +250,11 @@ export class Game {
     const { boss } = this;
     if (boss.stage === 'tap') {
       for (const player of this.humans) {
-        for (let n = boss.strikes(inputs[player.index], DT); n > 0 && boss.active; n--) {
-          const tickets = boss.hit();
-          if (tickets) player.ledger.add('tickets', 'boss', tickets);
-          this.events.push({ type: 'bossHit', player: player.index, hits: boss.hits, tickets });
-        }
+        const input = inputs[player.index];
+        if (boss instanceof Octopus) {
+          const arm = boss.active && this.freeShot(player, input, this.config.octopus.rate) ? boss.shoot(input) : undefined;
+          if (arm !== undefined) this.hitBoss(player, { arm });
+        } else for (let n = boss.strikes(input, DT); n > 0 && boss.active; n--) this.hitBoss(player);
       }
     }
     const stage = boss.active ? boss.tick(DT) : 'broken';
@@ -260,17 +265,30 @@ export class Game {
     if (stage !== 'tap') this.rest(this.config.boss.restSeconds);
   }
 
+  private hitBoss(player: Player, extra: { arm?: number } = {}): void {
+    const { boss } = this;
+    const tickets = boss.hit();
+    if (tickets) player.ledger.add('tickets', 'boss', tickets);
+    this.events.push({ type: 'bossHit', player: player.index, hits: boss.hits, tickets, ...extra });
+  }
+
+  /** 章魚燒和射氣球共用：不耗子彈的普通槍。按著而且冷卻到了才開一槍。 */
+  private freeShot(player: Player, input: PlayerInput | undefined, rate: number): input is PlayerInput {
+    if (player.cooldown > 0) player.cooldown--;
+    if (!input?.trigger || player.cooldown > 0) return false;
+    player.cooldown = Math.round(TICKS_PER_SECOND / rate);
+    this.events.push({ type: 'shot', player: player.index, weapon: 'pistol', bullets: [{ u: input.u, v: input.v }] });
+    return true;
+  }
+
   private updateJackpot(inputs: readonly PlayerInput[]): void {
     const { jackpot } = this;
     const stage = jackpot.tick(DT);
     if (jackpot.stage === 'shoot') {
       for (const player of this.humans) {
         const input = inputs[player.index];
-        if (player.cooldown > 0) player.cooldown--;
-        if (!input?.trigger || player.cooldown > 0 || jackpot.full) continue;
-        player.cooldown = Math.round(TICKS_PER_SECOND / this.config.jackpot.rate);
+        if (!this.freeShot(player, input, this.config.jackpot.rate)) continue;
         const { u, v } = input;
-        this.events.push({ type: 'shot', player: player.index, weapon: 'pistol', bullets: [{ u, v }] });
         const index = jackpot.shoot(input);
         if (index === undefined) continue;
         player.ledger.add('tickets', 'balloon', 1);
@@ -385,7 +403,7 @@ export class Game {
     target.hp -= amount;
     if (!player.ally) target.claimed = this.time;
     this.events.push({ type: 'hit', player: player.index, id: target.id, damage: amount });
-    if (target.hp > 0) return;
+    if (target.hp > 0) return this.swell(target);
     this.remove(target);
     const { id, kind, x, y, dist } = target;
     if (!isMonster(kind)) {
@@ -396,11 +414,11 @@ export class Game {
       else this.giveWeapon(player, reward);
       return;
     }
-    const { tickets } = this.config.monsters[kind];
+    const { tickets, burst } = this.config.monsters[kind];
     player.ledger.add('tickets', kind, tickets);
     this.events.push({ type: 'kill', player: player.index, id, kind, tickets, x, y, dist });
     if (!player.ally || this.fighting) this.jackpot.grow();
-    if (kind === 'gas') this.blasts.push({ player, byRocket, x, y, dist, left: this.config.explosion.delay });
+    if (burst) this.blasts.push({ player, byRocket, x, y, dist, left: this.config.explosion.delay });
     if (player.ally) return;
     if (!byRocket) player.launcher.add(tickets);
     if (!player.mission.count(kind)) return;
@@ -408,6 +426,16 @@ export class Game {
     player.ledger.add('tickets', 'mission', bonus);
     this.events.push({ type: 'mission', player: player.index, tickets: bonus });
     this.lightLamp(player);
+  }
+
+  /** 河豚越打越大 */
+  private swell(target: Target): void {
+    const spec = isMonster(target.kind) ? this.config.monsters[target.kind] : undefined;
+    if (!spec?.grow) return;
+    const [from, to] = spec.grow;
+    const size = from + (to - from) * (1 - target.hp / spec.hp);
+    target.w = spec.w * size;
+    target.h = spec.h * size;
   }
 
   private updateBlasts(): void {

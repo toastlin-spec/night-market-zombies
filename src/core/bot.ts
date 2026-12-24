@@ -1,3 +1,4 @@
+import { Octopus } from './boss';
 import type { Game, Player } from './game';
 import { centerOf, inCircle, isMonster, project, WAIST } from './geometry';
 import { createRng, type Rng } from './rng';
@@ -8,11 +9,15 @@ const ROCKET_SECONDS = 2;
 const TAPS_PER_SECOND = 6;
 /** 射氣球時各排的命中率倍數：下排大、上排小又會動 */
 const BALLOON_EASE = [1.3, 1, 0.6];
+/** 打章魚燒時，每一槍都得先看到、再移過去；螃蟹跑得快，也比較難打中 */
+const ARM_EASE = 0.45;
+const CRAB_EASE = 0.75;
+const MISS: Aim = { u: 0, v: -400 };
 
 /** 模擬玩家：每次射擊有 accuracy 的機率瞄準目標中心，否則打空。 */
 export class Bot {
   private readonly rng: Rng;
-  private aim: Aim = { u: 0, v: -400 };
+  private aim: Aim = MISS;
 
   constructor(seed: number, private readonly accuracy: number) {
     this.rng = createRng(seed);
@@ -20,6 +25,10 @@ export class Bot {
 
   input(game: Game, player: Player): PlayerInput {
     const coin = player.ledger.ammo === 0;
+    if (game.boss instanceof Octopus && game.boss.active) {
+      if (player.cooldown <= 1) this.aim = this.rng() < this.accuracy * ARM_EASE ? game.boss.arms.find((a) => a.left > 0) ?? MISS : MISS;
+      return { u: this.aim.u, v: this.aim.v, trigger: true, coin };
+    }
     if (game.boss.active) {
       return { ...this.aim, trigger: false, coin, taps: this.rng() < TAPS_PER_SECOND / 60 ? 1 : 0 };
     }
@@ -37,7 +46,7 @@ export class Bot {
 
   private balloon({ jackpot }: Game): Aim {
     const next = jackpot.balloons.find((b) => !b.popped);
-    return next && this.rng() < this.accuracy * BALLOON_EASE[next.row]! ? jackpot.spot(next) : { u: 0, v: -400 };
+    return next && this.rng() < this.accuracy * BALLOON_EASE[next.row]! ? jackpot.spot(next) : MISS;
   }
 
   /** 怪最密集的地方 */
@@ -54,8 +63,7 @@ export class Bot {
   }
 
   private choose(targets: readonly Target[]): Aim {
-    const miss = { u: 0, v: -400 };
-    if (this.rng() >= this.accuracy) return miss;
+    if (this.rng() >= this.accuracy) return MISS;
     let best: Target | undefined;
     let score = -Infinity;
     for (const t of targets) {
@@ -63,6 +71,7 @@ export class Bot {
       const s = (t.kind === 'airdrop' ? 100 : t.kind === 'crate' ? 1 : 0) - t.dist;
       if (s > score) [best, score] = [t, s];
     }
-    return best ? centerOf(best) : miss;
+    if (!best || (best.kind === 'crab' && this.rng() >= CRAB_EASE)) return MISS;
+    return centerOf(best);
   }
 }
