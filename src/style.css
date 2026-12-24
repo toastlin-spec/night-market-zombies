@@ -147,9 +147,9 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   #result { padding: 12px 20px 18px; } .score b { font-size: 52px; } #result ul { margin: 8px 0 14px; } #result li svg { height: 44px; }
 }
 @media (max-height: 480px) and (min-width: 745px) {
-  #seats li { bottom: 8px; width: 84px; height: 44px; padding: 0 6px 0 3px; grid-template-columns: 26px 1fr; column-gap: 2px; border-width: 2px; }
-  #seats .face svg { width: 26px; } #seats small { font-size: 10px; letter-spacing: -.5px; } #seats b { font-size: 16px; }
-  #seats li:nth-child(1) { right: calc(50% + 262px); } #seats li:nth-child(2) { right: calc(50% + 172px); } #seats li:nth-child(3) { left: calc(50% + 172px); }
+  #seats li { bottom: 8px; width: 68px; height: 44px; padding: 0 7px 0 3px; grid-template: auto / 28px 1fr; column-gap: 2px; align-items: center; border-width: 2px; }
+  #seats .face { grid-row: auto; } #seats .face svg { width: 28px; } #seats small { display: none; } #seats b { font-size: 18px; }
+  #seats li:nth-child(1) { right: calc(50% + 246px); } #seats li:nth-child(2) { right: calc(50% + 172px); } #seats li:nth-child(3) { left: calc(50% + 172px); }
 }
 @media (max-height: 480px) and (max-width: 744px) { #seats { top: calc(74px + env(safe-area-inset-top)); flex-direction: column; } }
 @media (prefers-reduced-motion: reduce) { #lamps i.lit { animation: none; } #coin.call, #tickets.bump b, #special-title, #mission.done { animation: none; } #coin.call { box-shadow: 0 0 0 8px var(--yellow); } }

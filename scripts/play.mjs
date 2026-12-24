@@ -158,9 +158,11 @@ async function phone(name, device) {
   check(`${name}：手指被取消就停火，導彈不會誤射`, !(await state(page)).trigger && (await special(page)).aiming);
   await touch('touchStart', [finger]);
   await wait(200);
+  // 離自動發射還很久，這時發射才算是放開手指觸發的
+  const spare = await page.evaluate(() => window.app.game.players[0].launcher.aimLeft);
   await touch('touchEnd', []);
-  await wait(200);
-  check(`${name}：放開手指就發射`, !(await special(page)).aiming);
+  await page.waitForFunction(() => !window.app.game.players[0].launcher.aiming, null, { timeout: 1000, polling: 30 }).catch(() => undefined);
+  check(`${name}：放開手指就發射`, spare > 1.2 && !(await special(page)).aiming, `還剩 ${spare.toFixed(1)} 秒`);
   await until(page, () => !window.app.game.players[0].launcher.busy);
   await page.evaluate(() => { window.app.game.boss.clock = 45; });
   await until(page, () => window.app.game.boss.stage === 'tap');
