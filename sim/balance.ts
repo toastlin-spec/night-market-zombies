@@ -1,13 +1,15 @@
 import { simulate } from '../src/core/balance';
 
 const games = Number(process.argv[2] ?? 3000);
+const only = Number(process.argv[3] ?? 0);
 const levels: [string, number][] = [['新手 45%', 0.45], ['一般 65%', 0.65], ['高手 85%', 0.85]];
 const f = (n: number, d = 0) => n.toFixed(d);
-console.log(`每種 ${games} 局`);
 for (const [name, accuracy] of levels) {
+  if (only && accuracy !== only) continue;
   const r = simulate(accuracy, games);
   console.log(
-    `${name}｜一局 ${f(r.seconds)} 秒（${f(r.shortest)}-${f(r.longest)}）｜彩票 ${f(r.tickets)}｜機關槍 ${f(r.gatlings, 1)} 次｜` +
-      `每秒彩票 普通槍 ${f(r.pistolRate, 2)}、機關槍 ${f(r.gatlingRate, 2)}（${f(r.gatlingRate / r.pistolRate, 1)} 倍）`,
+    `${name}（${games} 局）｜一局 ${f(r.seconds)} 秒（${f(r.shortest)}-${f(r.longest)}）｜彩票 ${f(r.tickets)}｜` +
+      `武器 ${f(r.guns, 1)} 次｜導彈 ${f(r.rockets, 1)} 次，每發 ${f(r.perRocket)} 張｜魔王 ${f(r.bosses, 1)} 次，每次 ${f(r.perBoss)} 張｜任務 ${f(r.missions, 1)} 個｜` +
+      `每秒彩票 普通槍 ${f(r.rate.pistol, 2)}、機關槍 ${f(r.rate.gatling, 2)}、散彈槍 ${f(r.rate.shotgun, 2)}、閃電槍 ${f(r.rate.lightning, 2)}`,
   );
 }

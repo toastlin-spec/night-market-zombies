@@ -1,47 +1,68 @@
-import type { GameConfig } from '../config';
+import type { GameConfig, WeaponKind } from '../config';
 import { Bot } from './bot';
 import { Game } from './game';
 
 export interface Report {
+  /** 一局平均秒數，以及第 10、90 百分位 */
   seconds: number;
-  tickets: number;
-  gatlings: number;
-  /** 每秒賺到的彩票 */
-  pistolRate: number;
-  gatlingRate: number;
   shortest: number;
   longest: number;
+  /** 以下都是每局平均 */
+  tickets: number;
+  guns: number;
+  rockets: number;
+  bosses: number;
+  missions: number;
+  /** 導彈每發、魔王每次的彩票 */
+  perRocket: number;
+  perBoss: number;
+  /** 各武器射擊時每秒打怪所得的彩票，不含導彈、魔王、任務 */
+  rate: Record<WeaponKind, number>;
 }
 
 export function simulate(accuracy: number, games: number, config?: GameConfig): Report {
   const times: number[] = [];
-  const total = { tickets: 0, gatlings: 0, gunTime: 0, gunTickets: 0 };
+  const sum = { tickets: 0, guns: 0, rockets: 0, bosses: 0, missions: 0, rocketTickets: 0, bossTickets: 0 };
+  const held: Record<WeaponKind, { time: number; won: number }> = {
+    pistol: { time: 0, won: 0 }, gatling: { time: 0, won: 0 }, shotgun: { time: 0, won: 0 }, lightning: { time: 0, won: 0 },
+  };
   for (let seed = 1; seed <= games; seed++) {
     const game = new Game(config ? { seed, config } : { seed });
     const player = game.players[0]!;
     const bot = new Bot(seed * 7919, accuracy);
     while (game.phase === 'playing' && game.time < 600) {
-      const armed = player.weapon === 'gatling';
-      const before = player.ledger.tickets;
+      const gun = held[player.weapon];
+      const shooting = !game.boss.active && !player.launcher.aiming;
       game.step([bot.input(game, player)]);
-      if (armed) {
-        total.gunTime += 1 / 60;
-        total.gunTickets += player.ledger.tickets - before;
+      if (shooting) gun.time += 1 / 60;
+      let impact = false;
+      for (const e of game.drainEvents()) {
+        if (e.type === 'weapon' && e.weapon !== 'pistol') sum.guns++;
+        else if (e.type === 'impact') [impact, sum.rockets] = [true, sum.rockets + 1];
+        else if (e.type === 'kill') {
+          if (impact) sum.rocketTickets += e.tickets;
+          else gun.won += e.tickets;
+        } else if (e.type === 'boss' && e.stage === 'enter') sum.bosses++;
+        else if (e.type === 'bossHit') sum.bossTickets += e.tickets;
+        else if (e.type === 'mission') sum.missions++;
       }
-      for (const e of game.drainEvents()) if (e.type === 'weapon' && e.weapon === 'gatling') total.gatlings++;
     }
     times.push(game.time);
-    total.tickets += player.ledger.tickets;
+    sum.tickets += player.ledger.tickets;
   }
   times.sort((a, b) => a - b);
-  const played = times.reduce((a, b) => a + b, 0);
+  const rate = (w: WeaponKind) => held[w].won / held[w].time;
   return {
-    seconds: played / games,
-    tickets: total.tickets / games,
-    gatlings: total.gatlings / games,
-    pistolRate: (total.tickets - total.gunTickets) / (played - total.gunTime),
-    gatlingRate: total.gunTickets / total.gunTime,
+    seconds: times.reduce((a, b) => a + b, 0) / games,
     shortest: times[Math.floor(games * 0.1)]!,
     longest: times[Math.floor(games * 0.9)]!,
+    tickets: sum.tickets / games,
+    guns: sum.guns / games,
+    rockets: sum.rockets / games,
+    bosses: sum.bosses / games,
+    missions: sum.missions / games,
+    perRocket: sum.rocketTickets / sum.rockets,
+    perBoss: sum.bossTickets / sum.bosses,
+    rate: { pistol: rate('pistol'), gatling: rate('gatling'), shotgun: rate('shotgun'), lightning: rate('lightning') },
   };
 }
