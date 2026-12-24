@@ -1,0 +1,50 @@
+import type { MonsterKind, TargetKind, WeaponKind } from '../config';
+
+export interface Target {
+  readonly id: number;
+  readonly kind: TargetKind;
+  hp: number;
+  /** 橫向位置、離地高度、深度（1 = 最前方，越大越遠） */
+  x: number;
+  y: number;
+  dist: number;
+  /** 要走進的橫向位置；從正面走來的怪一開始就在上面 */
+  readonly lane: number;
+  readonly w: number;
+  readonly h: number;
+  /** 每秒前進的深度 */
+  readonly speed: number;
+  age: number;
+  /** 外觀變化，0 到 1，不影響規則 */
+  readonly look: number;
+}
+
+export interface PlayerInput {
+  /** 準星位置，以消失點為原點 */
+  u: number;
+  v: number;
+  trigger: boolean;
+  /** 這一格是否按下投幣 */
+  coin: boolean;
+}
+
+export type CrateReward = 'ammo' | 'gatling';
+
+interface Spot {
+  x: number;
+  y: number;
+  dist: number;
+}
+
+export type GameEvent =
+  | ({ type: 'spawn'; id: number; kind: TargetKind } & Spot)
+  | { type: 'shot'; player: number; weapon: WeaponKind; bullets: { u: number; v: number; hit?: number }[] }
+  | { type: 'empty'; player: number }
+  | { type: 'hit'; id: number; damage: number }
+  | ({ type: 'kill'; player: number; id: number; kind: MonsterKind; tickets: number } & Spot)
+  | ({ type: 'explode' } & Spot)
+  | ({ type: 'open'; player: number; id: number; kind: 'crate' | 'airdrop'; reward: CrateReward; ammo: number } & Spot)
+  | { type: 'weapon'; player: number; weapon: WeaponKind }
+  | { type: 'coin'; player: number }
+  | { type: 'escape'; id: number }
+  | { type: 'over' };

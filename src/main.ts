@@ -1,0 +1,230 @@
+import * as Phaser from 'phaser';
+import { CONFIG } from './config';
+import { Game, TICKS_PER_SECOND } from './core/game';
+import type { GameEvent } from './core/types';
+import { Controls } from './input/controls';
+import { load, save } from './storage';
+import { Sound } from './view/audio';
+import { $, Hud, type Tally } from './view/hud';
+import { layoutFor, toAim } from './view/layout';
+import { StreetScene } from './view/scene';
+import { drawStreet, streetViewBox } from './view/street';
+import { createArt, FONT } from './view/textures';
+
+const STEP = 1000 / TICKS_PER_SECOND;
+/** 卡頓時一次最多補這麼多格，避免越追越慢 */
+const MAX_STEPS = 6;
+const MAX_PIXELS = 2_600_000;
+
+type Mode = 'title' | 'playing' | 'paused' | 'result';
+const newTally = (): Tally => ({ office: 0, rider: 0, gas: 0, crate: 0 });
+
+class App {
+  private mode: Mode = 'title';
+  private game = this.backdrop();
+  private lag = 0;
+  private hasFired = false;
+  private tally = newTally();
+  private best = Number(load('best')) || 0;
+  private readonly controls = new Controls();
+  private readonly hud = new Hud();
+  private readonly sound = new Sound(load('muted') === '1');
+
+  constructor(private readonly scene: StreetScene, private readonly phaser: Phaser.Game) {
+    this.controls.bind($('stage'));
+    scene.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scene.onShake = (x, y) => { $('stage').style.transform = x || y ? `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` : ''; };
+    scene.onFrame = (delta) => this.frame(delta);
+
+    $('start').addEventListener('click', () => this.start());
+    $('again').addEventListener('click', () => this.start());
+    $('resume').addEventListener('click', () => this.resume());
+    $('pause').addEventListener('click', () => this.pause());
+    $('mute').addEventListener('click', () => this.toggleMute());
+    // 另一手正在瞄準時，瀏覽器不會送出 click，所以投幣用 pointerdown；detail 為 0 是鍵盤觸發
+    $('coin').addEventListener('pointerdown', (e) => { e.preventDefault(); this.controls.pressCoin(); });
+    $('coin').addEventListener('click', (e) => { if (e.detail === 0) this.controls.pressCoin(); });
+    addEventListener('keydown', (e) => this.key(e));
+    addEventListener('blur', () => this.controls.release());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); });
+    addEventListener('resize', () => this.resize());
+
+    this.showMute();
+    this.hud.best(this.best);
+    this.resize();
+    const start = $<HTMLButtonElement>('start');
+    start.disabled = false;
+    start.textContent = '開始';
+  }
+
+  /** 選單背後的街道：只有殭屍走動，沒有玩家。 */
+  private backdrop(): Game {
+    return new Game({ seed: Date.now(), config: { ...CONFIG, airdrop: { ...CONFIG.airdrop, every: Infinity } } });
+  }
+
+  private start(): void {
+    this.sound.unlock();
+    this.scene.clear();
+    this.game = new Game({ seed: Date.now() });
+    this.game.drainEvents();
+    this.lag = 0;
+    this.hasFired = false;
+    this.tally = newTally();
+    this.controls.release();
+    this.controls.x = innerWidth / 2;
+    this.controls.y = innerHeight * 0.45;
+    this.show('playing');
+    this.sound.play('coin');
+  }
+
+  private pause(): void {
+    if (this.mode !== 'playing') return;
+    this.controls.release();
+    this.sound.suspend();
+    this.show('paused');
+  }
+
+  private resume(): void {
+    this.sound.unlock();
+    this.lag = 0;
+    this.show('playing');
+  }
+
+  private finish(): void {
+    const { tickets } = this.game.players[0]!.ledger;
+    const record = tickets > this.best;
+    if (record) {
+      this.best = tickets;
+      save('best', String(tickets));
+    }
+    this.hud.best(this.best);
+    this.hud.result(tickets, this.best, record, this.tally);
+    this.sound.play(record ? 'record' : 'over');
+    this.controls.release();
+    this.scene.clear();
+    this.game = this.backdrop();
+    this.show('result');
+  }
+
+  private show(mode: Mode): void {
+    this.mode = mode;
+    const playing = mode === 'playing';
+    $('stage').classList.toggle('playing', playing);
+    $('hud').hidden = !playing;
+    $('menu').hidden = playing;
+    $('title').hidden = mode !== 'title';
+    $('paused').hidden = mode !== 'paused';
+    $('result').hidden = mode !== 'result';
+    if (playing) this.placeTicketGoal();
+    else $(mode === 'paused' ? 'resume' : mode === 'result' ? 'again' : 'start').focus({ preventScroll: true });
+  }
+
+  private frame(delta: number): void {
+    const { scene } = this;
+    const aimPx = { x: this.controls.x * scene.density, y: this.controls.y * scene.density };
+    if (this.mode !== 'paused') {
+      this.lag = Math.min(this.lag + delta, STEP * MAX_STEPS);
+      while (this.lag >= STEP) {
+        this.lag -= STEP;
+        this.game.step(this.mode === 'playing' ? [{ ...toAim(scene.layout, aimPx.x, aimPx.y), trigger: this.controls.trigger, coin: this.controls.takeCoin() }] : []);
+      }
+      const events = this.game.drainEvents();
+      scene.play(events, this.game, aimPx);
+      if (this.mode === 'playing') this.react(events);
+    }
+    scene.draw({ game: this.game, lead: this.mode === 'paused' ? 0 : this.lag / 1000, aim: aimPx, armed: this.mode === 'playing' || this.mode === 'paused', delta: this.mode === 'paused' ? 0 : delta });
+    if (this.mode === 'playing') this.hud.update(this.game.players[0]!, this.hasFired);
+  }
+
+  private react(events: readonly GameEvent[]): void {
+    const { sound } = this;
+    let over = false;
+    for (const e of events) {
+      switch (e.type) {
+        case 'shot': this.hasFired = true; sound.play(e.weapon); break;
+        case 'empty': sound.play('empty'); break;
+        case 'hit': sound.play('hit'); break;
+        case 'kill': this.tally[e.kind]++; sound.play(e.tickets >= 4 ? 'bigKill' : 'kill'); break;
+        case 'explode': sound.play('explode'); break;
+        case 'open': this.tally.crate++; if (e.reward === 'ammo') sound.play('ammo'); break;
+        case 'weapon': if (e.weapon === 'gatling') sound.play('weapon'); break;
+        case 'coin': sound.play('coin'); break;
+        case 'over': over = true; break;
+      }
+    }
+    if (over) this.finish();
+  }
+
+  private key(e: KeyboardEvent): void {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'KeyM') this.toggleMute();
+    if (this.mode === 'playing' && e.code === 'KeyC') this.controls.pressCoin();
+    if (e.code === 'KeyP' || e.code === 'Escape') {
+      if (this.mode === 'playing') this.pause();
+      else if (this.mode === 'paused') this.resume();
+    }
+  }
+
+  private toggleMute(): void {
+    this.sound.setMuted(!this.sound.muted);
+    save('muted', this.sound.muted ? '1' : '0');
+    this.showMute();
+  }
+
+  private showMute(): void {
+    const { muted } = this.sound;
+    $('mute').setAttribute('aria-pressed', String(muted));
+    $('mute').setAttribute('aria-label', muted ? '開啟聲音' : '關閉聲音');
+  }
+
+  private resize(): void {
+    const [w, h] = [Math.max(1, innerWidth), Math.max(1, innerHeight)];
+    // 高解析度螢幕限制總像素，手機才跑得順
+    const density = Math.min(devicePixelRatio || 1, 2, Math.sqrt(MAX_PIXELS / (w * h)));
+    this.scene.density = density;
+    this.phaser.scale.resize(Math.round(w * density), Math.round(h * density));
+    this.scene.setLayout(layoutFor(w * density, h * density));
+    // 街道比畫面四周各多 16 像素，震動時才不會露底
+    const css = layoutFor(w, h);
+    $('street').setAttribute('viewBox', streetViewBox({ ...css, width: w + 32, height: h + 32, cx: css.cx + 16, cy: css.cy + 16 }));
+    this.placeTicketGoal();
+  }
+
+  private placeTicketGoal(): void {
+    const box = $('tickets').getBoundingClientRect();
+    if (box.width) this.scene.ticketGoal = { x: (box.right - 32) * this.scene.density, y: (box.top + box.height / 2) * this.scene.density };
+  }
+}
+
+async function boot(): Promise<void> {
+  $('street').innerHTML = drawStreet();
+  // 字型載不到就用系統字型，不讓玩家乾等
+  const font = document.fonts.load(FONT.replace('%', '40'), '+145發機關槍連環爆！').catch(() => undefined);
+  await Promise.race([font, new Promise((done) => setTimeout(done, 2500))]);
+  const scene = new StreetScene(await createArt());
+  scene.onReady = () => {
+    const app = new App(scene, scene.game);
+    // 只有測試版才開放，正式版不會留下後門
+    if (import.meta.env.MODE === 'test') Object.assign(window, { app });
+  };
+  new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: 'game',
+    width: innerWidth,
+    height: innerHeight,
+    transparent: true,
+    banner: false,
+    autoFocus: false,
+    scale: { mode: Phaser.Scale.NONE },
+    audio: { noAudio: true },
+    input: { mouse: false, touch: false, keyboard: false, gamepad: false },
+    // maxTextures 必須是 1：多張貼圖併批繪製時，部分顯示環境會漏畫像素（降落傘缺角）
+    render: { antialias: true, mipmapFilter: 'LINEAR_MIPMAP_LINEAR', maxTextures: 1, powerPreference: 'high-performance' },
+    scene,
+  });
+}
+
+boot().catch((error: unknown) => {
+  console.error(error);
+  $('start').textContent = '無法啟動，請重新整理';
+});

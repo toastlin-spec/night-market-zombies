@@ -1,0 +1,199 @@
+// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾>
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const { chromium, devices } = createRequire('/')('playwright');
+const [url, out] = process.argv.slice(2);
+mkdirSync(out, { recursive: true });
+
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+let failed = 0;
+const check = (name, ok, extra = '') => { if (!ok) failed++; console.log(`${ok ? '通過' : '失敗'}  ${name} ${extra}`); };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function open(options) {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  page.problems = [];
+  page.on('pageerror', (e) => page.problems.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
+  await page.goto(url);
+  await page.waitForSelector('#start:not([disabled])', { timeout: 20000 });
+  return page;
+}
+/** 目前最值得打的目標在畫面上的位置 */
+const target = (page) => page.evaluate(() => {
+  const { game, scene } = window.app;
+  const l = scene.layout;
+  let best, score = -Infinity;
+  for (const t of game.targets) {
+    const s = 1 / t.dist;
+    const p = { x: (l.cx + t.x * s * l.k) / scene.density, y: (l.cy + (470 - t.y - t.h / 2) * s * l.k) / scene.density };
+    if (p.x < 5 || p.x > innerWidth - 5 || p.y < 5 || p.y > innerHeight - 90) continue;
+    const v = (t.kind === 'airdrop' ? 100 : t.kind === 'crate' ? 1 : 0) - t.dist;
+    if (v > score) [best, score] = [p, v];
+  }
+  return best;
+});
+const state = (page) => page.evaluate(() => {
+  const { game, mode, scene } = window.app;
+  const p = game.players[0];
+  return { mode, time: game.time, ammo: p.ledger.ammo, coins: p.ledger.coins, tickets: p.ledger.tickets, weapon: p.weapon, targets: game.targets.length, trigger: window.app.controls.trigger, fps: Math.round(scene.game.loop.actualFps) };
+});
+
+async function desktop() {
+  const page = await open({ viewport: { width: 1280, height: 720 } });
+  await wait(2500);
+  await page.screenshot({ path: `${out}/d1-title.png` });
+  await page.click('#start');
+  await page.mouse.move(640, 400);
+  await wait(300);
+  await page.screenshot({ path: `${out}/d2-start.png` });
+  // 快轉到第一次空投之前，節省時間
+  await page.evaluate(() => { for (let i = 0; i < 60 * 23; i++) window.app.game.step([]); });
+  await page.mouse.down();
+  let guns = 0, was = 'pistol', shot = 0, n = 0;
+  const begin = Date.now();
+  while (Date.now() - begin < 17000) {
+    const t = await target(page);
+    if (t) await page.mouse.move(t.x, t.y);
+    const s = await state(page);
+    if (s.ammo <= 5 && s.coins > 0) await page.keyboard.press('KeyC');
+    if (s.weapon === 'gatling' && was === 'pistol') guns++;
+    if (s.weapon === 'gatling' && shot < 3 && ++n % 14 === 5) await page.screenshot({ path: `${out}/d3-gatling${shot++}.png` });
+    was = s.weapon;
+    await wait(60);
+  }
+  const s = await state(page);
+  check('電腦：打得到怪並賺到彩票', s.tickets > 20, JSON.stringify(s));
+  const objects = await page.evaluate(() => window.app.scene.children.length);
+  check('電腦：畫面物件有重複利用', objects < 350, `${objects} 個`);
+  check('電腦：空投給了機關槍', guns >= 1, `${guns} 次`);
+
+  await page.keyboard.press('KeyP');
+  await page.mouse.up();
+  const a = await state(page);
+  await page.screenshot({ path: `${out}/d4-paused.png` });
+  await wait(700);
+  const b = await state(page);
+  check('暫停：時間與子彈都不動，且已停火', b.mode === 'paused' && a.time === b.time && a.ammo === b.ammo && !b.trigger);
+  await page.click('#resume');
+  await page.mouse.down();
+  await wait(400);
+  const c = await state(page);
+  check('繼續：不會快轉', c.mode === 'playing' && c.time - b.time < 1, `${(c.time - b.time).toFixed(2)} 秒`);
+  await page.mouse.up();
+
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  check('切走分頁：自動暫停', (await state(page)).mode === 'paused');
+  await page.evaluate(() => { delete document.hidden; });
+  await page.click('#resume');
+
+  const before = await state(page);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await wait(300);
+  const after = await state(page);
+  check('改變視窗大小：進度保留', after.tickets >= before.tickets && after.coins === before.coins && after.mode === 'playing');
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // 把剩下的打完，檢查結算
+  await page.evaluate(() => { const l = window.app.game.players[0].ledger; l.spend('coins', 'test', l.coins); l.spend('ammo', 'test', l.ammo); });
+  await wait(300);
+  const empty = await state(page);
+  await page.keyboard.press('KeyC');
+  await wait(100);
+  check('沒代幣時投幣無效', (await state(page)).ammo === 0 && empty.coins === 0);
+  await page.waitForSelector('#result:not([hidden])', { timeout: 5000 });
+  await wait(300);
+  await page.screenshot({ path: `${out}/d5-result.png` });
+  const shown = Number(await page.textContent('#result-tickets'));
+  check('結算：顯示彩票與紀錄', shown >= after.tickets && (await page.evaluate(() => localStorage.getItem('night-market-zombies.best'))) === String(shown), String(shown));
+  await page.keyboard.press('Enter');
+  await wait(200);
+  const again = await state(page);
+  check('再玩一局：重新開始', again.mode === 'playing' && again.tickets === 0 && again.coins === 11 && again.ammo === 20, JSON.stringify(again));
+  check('電腦：沒有錯誤訊息', page.problems.length === 0, page.problems.join(' / '));
+}
+
+async function phone(name, device) {
+  const page = await open({ ...devices[device] });
+  await wait(1200);
+  await page.screenshot({ path: `${out}/${name}1-title.png` });
+  await page.tap('#start');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  const { width, height } = page.viewportSize();
+  let finger = { x: width / 2, y: height * 0.7, id: 1 };
+  await touch('touchStart', [finger]);
+  await wait(250);
+  check(`${name}：按住就連發`, (await state(page)).ammo < 20);
+  // 第二根手指按投幣，瞄準的手指不放
+  const box = await page.locator('#coin').boundingBox();
+  const second = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 2 };
+  const s1 = await state(page);
+  await touch('touchStart', [finger, second]);
+  await touch('touchEnd', [second]);
+  await wait(250);
+  const s2 = await state(page);
+  check(`${name}：一手瞄準、另一手投幣`, s2.coins === s1.coins - 1 && s2.trigger, `代幣 ${s1.coins} 到 ${s2.coins}`);
+  const begin = Date.now();
+  while (Date.now() - begin < 11000) {
+    const t = await target(page);
+    if (t) { finger = { x: t.x, y: Math.min(height - 1, t.y + 80), id: 1 }; await touch('touchMove', [finger]); }
+    const s = await state(page);
+    if (s.ammo <= 5 && s.coins > 0) await page.evaluate(() => window.app.controls.pressCoin());
+    await wait(60);
+  }
+  await page.screenshot({ path: `${out}/${name}2-play.png` });
+  const s3 = await state(page);
+  check(`${name}：打得到怪`, s3.tickets > 5, JSON.stringify(s3));
+  await touch('touchCancel', []);
+  await wait(100);
+  check(`${name}：手指被取消就停火`, !(await state(page)).trigger);
+  check(`${name}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join(' / '));
+}
+
+/** 固定空投位置，連續讀取顯示卡畫面：可見像素應該幾乎不變，才沒有漏畫 */
+async function pixels() {
+  const page = await open({ viewport: { width: 1280, height: 720 } });
+  await page.click('#start');
+  const counts = await page.evaluate(async () => {
+    const { game, scene } = window.app;
+    game.config = { ...game.config, airdrop: { ...game.config.airdrop, life: 1e9 } };
+    game.spawn('airdrop', { x: 150, y: 500 });
+    game.spawn('airdrop', { x: -250, y: 500 });
+    await new Promise((r) => setTimeout(r, 1500));
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d', { willReadFrequently: true });
+    [c.width, c.height] = [460, 235];
+    const out = [];
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      const image = await new Promise((r) => scene.game.renderer.snapshotArea(400, 60, 460, 235, r));
+      await image.decode();
+      g.clearRect(0, 0, 460, 235);
+      g.drawImage(image, 0, 0);
+      out.push(g.getImageData(0, 0, 460, 235).data.filter((v, k) => k % 4 === 3 && v > 200).length);
+    }
+    return out;
+  });
+  const [low, high] = [Math.min(...counts), Math.max(...counts)];
+  check('畫面沒有漏畫', low > 15000 && low / high > 0.97, `${low} 到 ${high} 像素`);
+}
+
+async function blocked() {
+  const context = await browser.newContext();
+  await context.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); });
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  await page.goto(url);
+  await page.waitForSelector('#start:not([disabled])');
+  await page.click('#start');
+  await wait(300);
+  check('不能存資料時仍可遊玩', (await state(page)).mode === 'playing' && problems.length === 0, problems.join(' / '));
+}
+
+await Promise.all([desktop(), phone('直式', 'iPhone 13'), phone('橫式', 'iPhone 13 landscape'), blocked(), pixels()].map((p) => p.catch((e) => check('執行中斷', false, e.message))));
+await browser.close();
+console.log(failed ? `${failed} 項失敗` : '全部通過');
+process.exit(failed ? 1 : 0);
