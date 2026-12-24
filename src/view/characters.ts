@@ -15,6 +15,12 @@ export const SKINS: Record<TargetKind, string[]> = {
   fat: ['#c59cf0'],
   crab: ['#ff6a4d', '#ff9a3d'],
   puffer: ['#ffd65a', '#7fd0e8'],
+  lady: ['#a9d98a', '#8fb8ef'],
+  dog: ['#e0a46a', '#b9b4cc'],
+  bomb: ['#4a4868'],
+  taxi: ['#8fb8ef', '#a9d98a'],
+  rugby: ['#93d47c'],
+  seer: ['#dfe6bd'],
   crate: ['#c98544'],
   airdrop: ['#c98544'],
 };
@@ -41,6 +47,10 @@ interface Pose {
   /** 嘴巴張開程度 */
   jaw: number;
 }
+
+const f = (n: number) => n.toFixed(1);
+/** 把顏色調暗；k 是亮度倍數 */
+const mix = (color: string, k: number) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(color.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
 
 const pose = (frame: number, lift: number): Pose => {
   const a = (frame / WALK_FRAMES) * Math.PI * 2;
@@ -163,7 +173,6 @@ function puffer(skin: string, p: Pose): string {
     const a = (-205 + i * 16.5) * (Math.PI / 180);
     const [cx, cy, r] = [0, -116, 84];
     const [c, s] = [Math.cos(a), Math.sin(a)];
-    const f = (n: number) => n.toFixed(1);
     return `<path d="M${f(cx + c * r - s * 11)} ${f(cy + s * r + c * 11)}L${f(cx + c * (r + 24))} ${f(cy + s * (r + 24))}L${f(cx + c * r + s * 11)} ${f(cy + s * r - c * 11)}Z" fill="#fff4e0" ${LINE4}/>`;
   }).join('');
   return (
@@ -177,6 +186,129 @@ function puffer(skin: string, p: Pose): string {
       `<g fill="${INK}" opacity=".28"><circle cx="-44" cy="-176" r="9"/><circle cx="-14" cy="-188" r="7"/><circle cx="22" cy="-184" r="10"/><circle cx="52" cy="-168" r="7"/></g>` +
       `<path d="M-58-172Q-40-190-16-194" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".6"/>` +
       `<circle cx="0" cy="-116" r="86" fill="none" ${LINE}/>${eyes(-134, 22, 17, 34)}${mouth(-98, 30, 24 * p.jaw)}`)
+  );
+}
+
+/** 女乘客：棕色長髮，兩手往前伸。以下車站的角色都面向右方，往左走時由場景翻面 */
+function lady(skin: string, p: Pose): string {
+  const hair = '#8a4b2a';
+  return (
+    `<path d="M-64-196Q-82-110-58-82-34-70-20-96H30Q52-74 62-96 76-130 62-200Z" fill="${mix(hair, 0.72)}" ${LINE}/>` +
+    up(p.left, `<path d="M-24-62L-26-8h22L-2-62Z" fill="#3f6fd0" ${LINE}/><path d="M-32-8h30v12h-34Z" fill="${skin}" ${LINE}/>`) +
+    up(p.right, `<path d="M2-62L6-8h22L24-62Z" fill="#3f6fd0" ${LINE}/><path d="M4-8h32l4 12H4Z" fill="${skin}" ${LINE}/>`) +
+    turn(p.lean, 0, -50,
+      `<path d="M-32-120Q0-134 32-120L28-54Q0-46-28-54Z" fill="#ff8f3d" ${LINE}/><path d="M-20-122q20 22 40 0" fill="${skin}" ${LINE4}/>` +
+      turn(p.swing, 24, -104, `<path d="M-10-112Q46-116 84-136l10 16Q56-92-8-90Z" fill="${skin}" ${LINE}/>`) +
+      turn(-p.swing, 28, -100, `<path d="M26-112Q72-104 104-112l4 18Q66-80 24-88Z" fill="${skin}" ${LINE}/>`) +
+      turn(-p.lean * 2, 0, -124,
+        `<path d="M-58-190Q-60-246 2-248 62-246 58-186 54-126 2-124-54-126-58-190Z" fill="${skin}" ${LINE}/>` +
+        `<path d="M-66-150Q-86-262 4-264 84-260 66-164 58-200 34-218 6-214-14-232-30-196-44-196-48-172-66-150Z" fill="${hair}" ${LINE}/>` +
+        `<path d="M-34-242Q-6-256 24-248" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".35"/>` +
+        `<g transform="translate(8 0)">${eyes(-182, 19, 15, 24)}${mouth(-152, 24, 18 * p.jaw)}</g>`))
+  );
+}
+
+/** 流浪狗：側面奔跑，耳朵缺一角，身上貼著繃帶 */
+function dog(fur: string, p: Pose): string {
+  const leg = (x: number, lift: number, back: boolean) =>
+    `<path d="M${x} -46L${x + (back ? -8 : 8) + lift * 0.9} ${-8 - lift * 0.5}h16L${x + 22}-46Z" fill="${mix(fur, back ? 0.72 : 1)}" ${LINE5}/>`;
+  return (
+    leg(-58, p.right, true) + leg(30, p.left, true) +
+    turn(p.lean * 1.4, 0, -50,
+      `<path d="M-66-78Q-104-96-98-128-78-124-72-104-62-96-54-88Z" fill="${fur}" ${LINE5}/>` +
+      `<path d="M-72-66Q-74-98-30-98H34Q58-96 56-60 52-34 14-36H-44Q-70-38-72-66Z" fill="${fur}" ${LINE}/>` +
+      `<path d="M-34-97l-8 60 24 1 6-61Z" fill="#fff4e0" ${LINE4}/><path d="M-36-78l22 4M-40-56l24 4" ${LINE4}/>` +
+      `<path d="M30-106Q34-136 70-134 104-132 104-104 122-100 118-82 108-66 82-68 40-66 30-106Z" fill="${fur}" ${LINE}/>` +
+      `<path d="M38-126Q18-140 22-108 30-86 46-104ZM76-134l12-20 14 10 6 26Z" fill="${mix(fur, 0.6)}" ${LINE5}/><circle cx="116" cy="-96" r="8" fill="${INK}"/>` +
+      `<path d="M66-78q22 12 44-2l-6 ${10 * p.jaw}q-16 12-30 2Z" fill="#6b1230" ${LINE4}/><path d="M84-70q2 20 14 ${14 * p.jaw}l6-18Z" fill="#ff7a90" ${LINE4}/><path d="M72-77l5 9 6-6ZM98-78l4 9 6-10Z" fill="#fffde8"/>` +
+      `<g ${LINE4}><circle cx="70" cy="-110" r="12" fill="#fffde8"/><circle cx="94" cy="-112" r="9" fill="#fffde8"/></g><circle cx="73" cy="-109" r="4" fill="${INK}"/><circle cx="96" cy="-111" r="4" fill="${INK}"/>` +
+      `<path d="M30-94Q34-74 54-66" fill="none" stroke="${INK}" stroke-width="16"/><path d="M30-94Q34-74 54-66" fill="none" stroke="#ff4d6d" stroke-width="8"/>`) +
+    leg(-40, p.left, false) + leg(16, p.right, false)
+  );
+}
+
+/** 炸彈頭：頭是一顆點著引信的炸彈 */
+function bomb(iron: string, p: Pose): string {
+  return (
+    up(p.left, `<path d="M-28-54L-32-6h26L-4-54Z" fill="#3f7a4a" ${LINE}/><path d="M-40-6h36v10h-40Z" fill="#241a35" ${LINE}/>`) +
+    up(p.right, `<path d="M4-54L8-6h26L28-54Z" fill="#3f7a4a" ${LINE}/><path d="M6-6h36l4 10H6Z" fill="#241a35" ${LINE}/>`) +
+    turn(p.lean * 1.3, 0, -46,
+      turn(p.swing, -30, -92, `<path d="M-28-106Q-72-98-86-70l16 10Q-52-80-26-84Z" fill="#8fd07a" ${LINE}/>`) +
+      `<path d="M-38-112Q0-122 38-112L34-50Q0-40-34-50Z" fill="#5fae6a" ${LINE}/><path d="M-20-112v34h40v-34" fill="none" ${LINE}/>` +
+      turn(p.swing, 30, -92, `<path d="M28-106Q66-112 92-130l10 16Q74-86 28-84Z" fill="#8fd07a" ${LINE}/>`) +
+      `<path d="M-20-258h44v-24h-44Z" fill="#6a6890" ${LINE}/><path d="M4-280Q10-312 40-306 58-300 62-318" fill="none" stroke="${INK}" stroke-width="13" stroke-linecap="round"/><path d="M4-280Q10-312 40-306 58-300 62-318" fill="none" stroke="#e8c48a" stroke-width="5" stroke-linecap="round"/>` +
+      `<circle cx="64" cy="-316" r="${16 + p.jaw * 8}" fill="url(#spark)"/><circle cx="64" cy="-316" r="7" fill="#fff"/>` +
+      `<circle cx="0" cy="-184" r="82" fill="${iron}" ${LINE}/><path d="M-58-216Q-46-248-14-254" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" opacity=".55"/>` +
+      `<g transform="translate(8 0)">${eyes(-194, 25, 19, 31)}${mouth(-154, 40, 22 * p.jaw)}</g>`)
+  );
+}
+
+/** 小黃司機：戴墨鏡，擠在一台小小的計程車裡 */
+function taxi(skin: string, p: Pose): string {
+  const spin = p.swing * 6;
+  const wheel = (x: number) => `<circle cx="${x}" cy="-28" r="30" fill="#241a35" ${LINE}/>` + turn(spin, x, -28, `<circle cx="${x}" cy="-28" r="15" fill="#c9d0dc" ${LINE4}/><path d="M${x - 15}-28h30M${x}-43v30" ${LINE4}/>`);
+  const check = Array.from({ length: 9 }, (_, i) => `<path d="M${-112 + i * 24}-${i % 2 ? 62 : 74}h12v12h-12Z" fill="${INK}"/>`).join('');
+  return up(p.left * 0.18,
+    `<path d="M-104-104V-190" ${LINE.replace('"6"', '"10"')}/><rect x="-136" y="-216" width="62" height="34" rx="8" fill="#fffbe0" ${LINE}/><path d="M-126-207h14v8h-14ZM-98-207h14v8h-14ZM-112-199h14v8h-14Z" fill="#ff4d6d"/>` +
+    turn(p.lean * 0.8, 0, -90,
+      `<path d="M-52-96Q-58-160 0-164 54-160 50-96Z" fill="#ff7a3d" ${LINE}/><g fill="#fff4e0"><circle cx="-26" cy="-132" r="8"/><circle cx="16" cy="-140" r="8"/><circle cx="34" cy="-116" r="8"/><circle cx="-4" cy="-114" r="8"/></g>` +
+      `<path d="M-50-208Q-50-262 6-264 62-262 60-206 58-152 6-150-46-152-50-208Z" fill="${skin}" ${LINE}/>` +
+      `<path d="M-54-222Q-60-280 4-282 66-280 64-232 40-250 6-248-30-250-54-222Z" fill="#241a35" ${LINE}/>` +
+      `<path d="M-24-226H62L58-198Q42-188 26-202H12Q-6-186-20-200Z" fill="#160a2c" ${LINE4}/><path d="M-12-218l12 14M34-218l10 14" stroke="#7fe3ff" stroke-width="6" stroke-linecap="round"/>` +
+      `<g transform="translate(16 0)">${mouth(-180, 24, 14 * p.jaw)}</g>`) +
+    `<path d="M-138-34V-96Q-138-108-124-108H62Q78-108 88-98L132-82Q142-78 142-64V-34Z" fill="#ffd23f" ${LINE}/><path d="M-138-50H142V-34H-138Z" fill="#d98e1f" ${LINE4}/>${check}` +
+    turn(p.swing * 0.5, 40, -120, `<path d="M30-140Q66-142 82-122l-10 14Q56-122 28-118Z" fill="${skin}" ${LINE}/>`) + `<path d="M72-138l22 34" ${LINE.replace('"6"', '"9"')}/><circle cx="130" cy="-68" r="10" fill="#fffbe0" ${LINE4}/>` +
+    wheel(-84) + wheel(86));
+}
+
+/** 橄欖球員：頭盔、厚護肩，腳下冒火 */
+function rugby(skin: string, p: Pose): string {
+  const flame = (x: number, h: number, lean: number) =>
+    `<path d="M${x - 26} 6Q${x - 34} ${-h * 0.4} ${x + lean} ${-h}Q${x + 6} ${-h * 0.55} ${x + 28} ${-h * 0.7}Q${x + 36} ${-h * 0.2} ${x + 26} 6Z" fill="#ff7a1e" ${LINE4}/><path d="M${x - 12} 4Q${x - 14} ${-h * 0.28} ${x + lean * 0.4} ${-h * 0.56}Q${x + 14} ${-h * 0.2} ${x + 14} 4Z" fill="#ffe14a"/>`;
+  const [a, b] = [70 + p.swing * 3, 70 - p.swing * 3];
+  return (
+    `<g transform="translate(-12 0)">` + flame(-74, a, -20) + flame(74, b, 14) + flame(-20, b * 0.8, -8) +
+    up(p.left, `<path d="M-40-72L-46-8h36L-4-72Z" fill="#fff4e0" ${LINE}/><path d="M-54-8h46v14h-50Z" fill="#241a35" ${LINE}/>`) +
+    up(p.right, `<path d="M4-72L10-8h36L40-72Z" fill="#fff4e0" ${LINE}/><path d="M8-8h46l4 14H8Z" fill="#241a35" ${LINE}/>`) +
+    flame(30, a * 0.55, 10) +
+    turn(p.lean * 1.2, 0, -60,
+      turn(p.swing, -66, -140, `<path d="M-84-154Q-124-128-116-84l28 2Q-88-112-62-120Z" fill="${skin}" ${LINE}/>`) +
+      `<path d="M-52-150Q0-164 52-150L46-64Q0-52-46-64Z" fill="#e8415a" ${LINE}/><path d="M-12-128h22l-12 24h16l-26 34 8-26h-16Z" fill="#ffe14a" ${LINE4}/>` +
+      `<path d="M-34-164Q-92-170-104-128-70-112-34-132ZM34-164Q92-170 104-128 70-112 34-132Z" fill="#ff6f80" ${LINE}/>` +
+      turn(p.swing, 66, -140, `<path d="M84-150Q122-142 134-176l22 14Q142-108 70-116Z" fill="${skin}" ${LINE}/><ellipse cx="148" cy="-184" rx="30" ry="19" transform="rotate(-38 148 -184)" fill="#b5652e" ${LINE}/><path d="M134-176l28-18" stroke="#fff4e0" stroke-width="5"/>`) +
+      `<path d="M-56-214Q-56-262 4-264 62-262 60-210 58-158 4-156-52-158-56-214Z" fill="${skin}" ${LINE}/><g transform="translate(10 0)">${eyes(-206, 17, 14, 24)}${mouth(-184, 24, 12 * p.jaw)}</g>` +
+      `<path d="M-66-192Q-78-292 4-296 78-292 74-226 34-240-14-234-30-222-30-176-52-170-66-192Z" fill="#e8415a" ${LINE}/><path d="M-18-292Q-2-266 0-236L22-238Q20-268 14-295Z" fill="#fff4e0" ${LINE4}/><circle cx="-44" cy="-206" r="9" fill="${INK}"/>` +
+      `<path d="M-32-186Q30-166 74-192M-28-168Q30-146 68-172M50-184l-4 28" fill="none" stroke="${INK}" stroke-width="13" stroke-linecap="round"/><path d="M-32-186Q30-166 74-192M-28-168Q30-146 68-172M50-184l-4 28" fill="none" stroke="#fff4e0" stroke-width="6" stroke-linecap="round"/>`) + `</g>`
+  );
+}
+
+/** 算命仙：瓜皮帽、小圓墨鏡、長袍，一手拿布旗，一手托著會放電的水晶球 */
+function seer(skin: string, p: Pose): string {
+  const glow = 30 + p.jaw * 12;
+  return (
+    `<path d="M-122 4V-318" stroke="${INK}" stroke-width="15" stroke-linecap="round"/><path d="M-122 4V-318" stroke="#c9905a" stroke-width="7" stroke-linecap="round"/>` +
+    turn(p.swing * 0.5, -122, -306, `<path d="M-166-304H-74V-168L-120-186-166-168Z" fill="#ffd95a" ${LINE}/><circle cx="-120" cy="-246" r="28" fill="#fff" ${LINE5}/><path d="M-120-274a28 28 0 0 1 0 56 14 14 0 0 1 0-28 14 14 0 0 0 0-28Z" fill="${INK}"/><circle cx="-120" cy="-260" r="5" fill="${INK}"/><circle cx="-120" cy="-232" r="5" fill="#fff"/>`) +
+    up(p.left, `<path d="M-46-14h42v18h-46Z" fill="#241a35" ${LINE}/>`) + up(p.right, `<path d="M6-14h42l4 18H6Z" fill="#241a35" ${LINE}/>`) +
+    turn(p.lean * 0.8, 0, -60,
+      `<path d="M-40-160Q0-174 40-160L66-14Q0 6-66-14Z" fill="#6a3fc0" ${LINE}/><path d="M-12-164L-4-6M12-164L6-100-4-60" fill="none" ${LINE5}/><path d="M-60-40Q0-20 62-40L66-16Q0 4-66-16Z" fill="#ffb52e" ${LINE5}/>` +
+      `<path d="M-36-154Q-84-150-124-122l10 26Q-76-108-34-116Z" fill="#7d52d6" ${LINE}/><circle cx="-120" cy="-108" r="16" fill="${skin}" ${LINE5}/>` +
+      turn(p.swing * 0.6, 40, -140, `<path d="M36-154Q82-148 110-124l-14 26Q70-112 34-116Z" fill="#7d52d6" ${LINE}/><path d="M92-120h40q4 22-20 22t-20-22Z" fill="${skin}" ${LINE5}/>` +
+        `<circle cx="112" cy="-150" r="${f(glow + 18)}" fill="url(#orb)"/><circle cx="112" cy="-150" r="34" fill="#8fd4ff" ${LINE}/><circle cx="112" cy="-150" r="25" fill="#b48cff" opacity=".7"/><path d="M104-168l-6 18 14-4-4 20 18-26-13 3 5-13Z" fill="#fffde8"/><path d="M90-160q4-14 14-18" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/>`) +
+      `<path d="M-54-216Q-54-272 0-274 54-272 54-216 50-172 0-170-50-172-54-216Z" fill="${skin}" ${LINE}/>` +
+      `<path d="M-58-242Q-54-300 0-302 54-300 58-242 0-262-58-242Z" fill="#241a35" ${LINE}/><circle cx="0" cy="-306" r="11" fill="#ff4d6d" ${LINE5}/><path d="M-60-246Q0-268 60-246" fill="none" stroke="#ffb52e" stroke-width="7"/>` +
+      `<g ${LINE5}><circle cx="-23" cy="-218" r="21" fill="#160a2c"/><circle cx="25" cy="-218" r="21" fill="#160a2c"/><path d="M-3-220h8" /></g><path d="M-34-226l10-6M14-226l10-6" stroke="#b48cff" stroke-width="6" stroke-linecap="round"/>` +
+      `<path d="M-3-204l-5 12h11Z" fill="${INK}"/><path d="M-30-188Q0-198 32-188L22-172 12-184 2-170-8-184-18-172Z" fill="#fffde8" ${LINE4}/>` +
+      `<path d="M-26-174Q0-184 26-174 20-122 0-104-20-122-26-174Z" fill="#fff" ${LINE5}/><path d="M-8-164l4 34M8-164l-4 34" ${LINE4} opacity=".5"/>`)
+  );
+}
+
+/** 車站的箱子：長了眼睛和腳，自己會走 */
+function walkingBox(p: Pose): string {
+  return (
+    up(p.left, `<path d="M-32-22V-2h-14v8h30v-28Z" fill="#6f8a2e" ${LINE5}/>`) + up(p.right, `<path d="M14-22V6h30v-8H30v-20Z" fill="#6f8a2e" ${LINE5}/>`) +
+    turn(p.lean * 2, 0, -30,
+      `<path d="M-50-92h92v76h-92Z" fill="#c8da5c" ${LINE}/><path d="M-50-92l16-18H60L42-92Z" fill="#e6f08a" ${LINE}/><path d="M42-92l18-18v74L42-16Z" fill="#94ab3a" ${LINE}/>` +
+      `<path d="M-14-92l14-18h14L0-92v18h-14Z" fill="#fff4e0" ${LINE4}/><g ${LINE4}><circle cx="-24" cy="-56" r="14" fill="#fffde8"/><circle cx="16" cy="-58" r="12" fill="#fffde8"/></g><circle cx="-20" cy="-54" r="5" fill="${INK}"/><circle cx="19" cy="-56" r="5" fill="${INK}"/><path d="M-20-32q14 ${8 * p.jaw} 30-2" fill="none" ${LINE5}/>`)
   );
 }
 
@@ -265,10 +397,12 @@ const airdrop = () =>
   `<path d="M-100-196L-20-98M-54-196L-8-98M54-196L18-98M100-196L40-98" stroke="${INK}" stroke-width="3.5"/>` +
   crate();
 
-const isWalker = (kind: TargetKind) => kind !== 'crate' && kind !== 'airdrop';
-export const framesOf = (kind: TargetKind) => (isWalker(kind) ? WALK_FRAMES : 1);
+/** 貼圖的種類：車站的箱子會走，畫法和其他場景不同 */
+export type ArtKind = TargetKind | 'box';
+const isWalker = (kind: ArtKind) => kind !== 'crate' && kind !== 'airdrop';
+export const framesOf = (kind: ArtKind) => (isWalker(kind) ? WALK_FRAMES : 1);
 
-export function drawCharacter(kind: TargetKind, skin: string, frame = 0): string {
+export function drawCharacter(kind: ArtKind, skin: string, frame = 0): string {
   switch (kind) {
     case 'office': return office(skin, pose(frame, 14));
     case 'rider': return rider(skin, pose(frame, 24));
@@ -276,21 +410,31 @@ export function drawCharacter(kind: TargetKind, skin: string, frame = 0): string
     case 'fat': return fat(skin, pose(frame, 10));
     case 'crab': return crab(skin, pose(frame, 16));
     case 'puffer': return puffer(skin, pose(frame, 12));
+    case 'lady': return lady(skin, pose(frame, 16));
+    case 'dog': return dog(skin, pose(frame, 20));
+    case 'bomb': return bomb(skin, pose(frame, 13));
+    case 'taxi': return taxi(skin, pose(frame, 16));
+    case 'rugby': return rugby(skin, pose(frame, 18));
+    case 'seer': return seer(skin, pose(frame, 6));
+    case 'box': return walkingBox(pose(frame, 12));
     case 'crate': return crate();
     case 'airdrop': return airdrop();
   }
 }
 
 export const CHARACTER_DEFS =
-  '<defs><radialGradient id="spark"><stop offset="0" stop-color="#fff6c0"/><stop offset=".4" stop-color="#ffd23f"/><stop offset="1" stop-color="#ff8a00" stop-opacity="0"/></radialGradient></defs>';
+  '<defs><radialGradient id="spark"><stop offset="0" stop-color="#fff6c0"/><stop offset=".4" stop-color="#ffd23f"/><stop offset="1" stop-color="#ff8a00" stop-opacity="0"/></radialGradient>' +
+  '<radialGradient id="orb"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#9fd8ff" stop-opacity=".9"/><stop offset="1" stop-color="#8a5cff" stop-opacity="0"/></radialGradient></defs>';
 
 /** 選單和結算畫面用的小圖示 */
-const ICON_BOX: Partial<Record<TargetKind, string>> = { fat: '-170 -340 350 350', crab: '-140 -190 280 200', puffer: '-135 -235 270 245' };
-export const characterIcon = (kind: TargetKind) =>
-  `<svg viewBox="${ICON_BOX[kind] ?? '-125 -330 260 340'}" aria-hidden="true">${CHARACTER_DEFS}${drawCharacter(kind, SKINS[kind][0]!, 1)}</svg>`;
+const ICON_BOX: Partial<Record<ArtKind, string>> = { fat: '-170 -340 350 350', crab: '-140 -190 280 200', puffer: '-135 -235 270 245', dog: '-120 -170 250 182', taxi: '-155 -300 310 312', bomb: '-120 -345 240 356', rugby: '-140 -310 330 325', seer: '-180 -330 360 345' };
+export const characterIcon = (kind: ArtKind) =>
+  `<svg viewBox="${ICON_BOX[kind] ?? '-125 -330 260 340'}" aria-hidden="true">${CHARACTER_DEFS}${drawCharacter(kind, kind === 'box' ? '' : SKINS[kind][0]!, 1)}</svg>`;
 
 /** 選場景卡片上的魔王 */
 export const bossIcon = (kind: BossKind) =>
-  kind === 'tea'
+  kind === 'seer'
+    ? `<svg viewBox="-180 -330 360 345" aria-hidden="true">${CHARACTER_DEFS}${drawCharacter('seer', SKINS.seer[0]!, 1)}</svg>`
+    : kind === 'tea'
     ? `<svg viewBox="-250 -590 500 610" aria-hidden="true">${drawBoss(false)}</svg>`
     : `<svg viewBox="-325 -110 650 430" aria-hidden="true">${drawOctopusArms()}${CONFIG.octopus.spots.map(({ u, v }) => `<g transform="translate(${u} ${v})">${drawTakoyaki(true)}</g>`).join('')}<g transform="translate(0 130)">${drawOctopusBody(false)}</g></svg>`;

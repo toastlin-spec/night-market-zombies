@@ -31,7 +31,7 @@ export function simulate(accuracy: number, games: number, config?: GameConfig): 
   const times: number[] = [];
   const sum = { tickets: 0, guns: 0, rockets: 0, bosses: 0, missions: 0, challenges: 0, wins: 0, reached: 0, jackpotTickets: 0, allyTickets: 0, rocketTickets: 0, bossTickets: 0 };
   const held: Record<WeaponKind, { time: number; won: number }> = {
-    pistol: { time: 0, won: 0 }, gatling: { time: 0, won: 0 }, shotgun: { time: 0, won: 0 }, lightning: { time: 0, won: 0 },
+    pistol: { time: 0, won: 0 }, gatling: { time: 0, won: 0 }, shotgun: { time: 0, won: 0 }, lightning: { time: 0, won: 0 }, ice: { time: 0, won: 0 },
   };
   for (let seed = 1; seed <= games; seed++) {
     const game = new Game({ seed, allies: 3, ...(config && { config }) });
@@ -44,12 +44,16 @@ export function simulate(accuracy: number, games: number, config?: GameConfig): 
       game.step([bot.input(game, player)]);
       if (shooting) gun.time += 1 / 60;
       let impact = false;
+      let shock = false;
       for (const e of game.drainEvents()) {
         if ('player' in e && e.player !== player.index) continue;
         if (e.type === 'weapon' && e.weapon !== 'pistol') sum.guns++;
         else if (e.type === 'impact') [impact, sum.rockets] = [true, sum.rockets + 1];
+        else if (e.type === 'shock') shock = true;
         else if (e.type === 'kill') {
-          if (impact) sum.rocketTickets += e.tickets;
+          // 算命仙本人和水晶球電倒的，都算魔王給的
+          if (e.kind === 'seer' || shock) sum.bossTickets += e.tickets;
+          else if (impact) sum.rocketTickets += e.tickets;
           else gun.won += e.tickets;
         } else if (e.type === 'boss' && e.stage === 'enter') sum.bosses++;
         else if (e.type === 'bossHit') sum.bossTickets += e.tickets;
@@ -84,6 +88,6 @@ export function simulate(accuracy: number, games: number, config?: GameConfig): 
     allyTickets: sum.allyTickets / games,
     perRocket: sum.rocketTickets / sum.rockets,
     perBoss: sum.bossTickets / sum.bosses,
-    rate: { pistol: rate('pistol'), gatling: rate('gatling'), shotgun: rate('shotgun'), lightning: rate('lightning') },
+    rate: { pistol: rate('pistol'), gatling: rate('gatling'), shotgun: rate('shotgun'), lightning: rate('lightning'), ice: rate('ice') },
   };
 }

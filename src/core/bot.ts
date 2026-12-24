@@ -1,3 +1,4 @@
+import type { TargetKind } from '../config';
 import { Octopus } from './boss';
 import type { Game, Player } from './game';
 import { centerOf, inCircle, isMonster, project, WAIST } from './geometry';
@@ -9,9 +10,10 @@ const ROCKET_SECONDS = 2;
 const TAPS_PER_SECOND = 6;
 /** 射氣球時各排的命中率倍數：下排大、上排小又會動 */
 const BALLOON_EASE = [1.3, 1, 0.6];
-/** 打章魚燒時，每一槍都得先看到、再移過去；螃蟹跑得快，也比較難打中 */
+/** 打章魚燒時，每一槍都得先看到、再移過去；跑得快的怪也比較難打中 */
 const ARM_EASE = 0.45;
-const CRAB_EASE = 0.75;
+const FAST_EASE = 0.75;
+const FAST = new Set<TargetKind>(['crab', 'dog', 'taxi']);
 const MISS: Aim = { u: 0, v: -400 };
 
 /** 模擬玩家：每次射擊有 accuracy 的機率瞄準目標中心，否則打空。 */
@@ -40,7 +42,7 @@ export class Bot {
       const released = player.launcher.aimLeft < game.config.rocket.aimSeconds - ROCKET_SECONDS;
       return { ...(released ? this.crowd(game) : this.aim), trigger: true, coin, released };
     }
-    if (player.cooldown <= 1) this.aim = this.choose(game.targets);
+    if (player.cooldown <= 1) this.aim = this.choose(game);
     return { ...this.aim, trigger: this.rng() < 0.85, coin };
   }
 
@@ -55,23 +57,23 @@ export class Bot {
     let most = 0;
     for (const t of game.targets) {
       if (!isMonster(t.kind)) continue;
-      const { u, v } = project(t.x, t.dist, WAIST);
-      const n = inCircle(game.targets, u, v, game.config.rocket.radius).length;
+      const { u, v } = project(t.x, t.dist, t.y + WAIST, game.config.camera);
+      const n = inCircle(game.targets, u, v, game.config.rocket.radius, game.config.camera).length;
       if (n > most) [best, most] = [{ u, v }, n];
     }
     return best ?? this.aim;
   }
 
-  private choose(targets: readonly Target[]): Aim {
+  private choose({ targets, config }: Game): Aim {
     if (this.rng() >= this.accuracy) return MISS;
     let best: Target | undefined;
     let score = -Infinity;
     for (const t of targets) {
-      // 空投優先，其次箱子，再來挑近的
-      const s = (t.kind === 'airdrop' ? 100 : t.kind === 'crate' ? 1 : 0) - t.dist;
+      // 空投優先，其次是算命仙和箱子，再來挑近的
+      const s = (t.kind === 'airdrop' ? 100 : t.stay !== undefined ? 50 : t.kind === 'crate' ? 1 : 0) - t.dist;
       if (s > score) [best, score] = [t, s];
     }
-    if (!best || (best.kind === 'crab' && this.rng() >= CRAB_EASE)) return MISS;
-    return centerOf(best);
+    if (!best || (FAST.has(best.kind) && this.rng() >= FAST_EASE)) return MISS;
+    return centerOf(best, config.camera);
   }
 }

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { defineConfig, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 /** 只下載介面實際用到的字：掃描原始碼，把用到的字填進字型網址。 */
 function glyphs(): Plugin {
@@ -20,6 +21,8 @@ function glyphs(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [glyphs()],
+  // 平衡測試要模擬幾百局，機器忙的時候會超過預設的 5 秒
+  test: { testTimeout: 30000 },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 2000,

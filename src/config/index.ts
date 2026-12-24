@@ -1,11 +1,13 @@
+import { floor, ROOM, ROUTES, STATION_CAMERA, STATION_DEPTH, type Route } from './station';
+
 /** 所有遊戲數值。調整平衡只改這裡，改完跑 `npm run balance`。 */
 
-export type MonsterKind = 'office' | 'rider' | 'gas' | 'fat' | 'crab' | 'puffer';
+export type MonsterKind = 'office' | 'rider' | 'gas' | 'fat' | 'crab' | 'puffer' | 'lady' | 'dog' | 'bomb' | 'taxi' | 'rugby' | 'seer';
 export type TargetKind = MonsterKind | 'crate' | 'airdrop';
-export type SpecialWeapon = 'gatling' | 'shotgun' | 'lightning';
+export type SpecialWeapon = 'gatling' | 'shotgun' | 'lightning' | 'ice';
 export type WeaponKind = 'pistol' | SpecialWeapon;
-export type BossKind = 'tea' | 'octopus';
-export type SceneId = 'street' | 'harbor';
+export type BossKind = 'tea' | 'octopus' | 'seer';
+export type SceneId = 'street' | 'harbor' | 'station';
 
 interface Body {
   hp: number;
@@ -23,6 +25,10 @@ export interface MonsterSpec extends Body {
   grow?: [number, number];
   /** 打倒時爆炸 */
   burst?: boolean;
+  /** 沿路線走的怪：每秒走多遠、一次出幾隻、快倒下時快幾倍 */
+  pace?: number;
+  group?: number;
+  charge?: number;
 }
 export interface WeaponSpec {
   /** 每秒射擊次數；每次扣 1 發子彈 */
@@ -32,12 +38,17 @@ export interface WeaponSpec {
   damage: number;
 }
 
+/** 列車的時刻，單位是秒；first 是開局後多久進站，crowd 是每個車門放出幾隻 */
+export interface TrainSpec { first: number; away: number; arrive: number; open: number; leave: number; crowd: number }
+
 export const CONFIG = {
   coins: 8,
   shotsPerCoin: 20,
   /** 子彈剩這麼多以下時，投幣鈕閃爍 */
   lowAmmo: 5,
 
+  /** 鏡頭：eye 是離地高度，tilt 是地平線往上移多少。正面看的場景 tilt 是 0 */
+  camera: { eye: 470, tilt: 0 },
   /** depthScale：深度 1 相當於多少橫向單位，計算爆炸和閃電的範圍時使用 */
   street: { far: 3.6, near: 0.9, halfWidth: 430, depthScale: 700 },
 
@@ -49,6 +60,9 @@ export const CONFIG = {
 
   /** 一部分的怪從兩側攤位間鑽出來，街道中段才熱鬧。speed 是每秒橫移距離 */
   side: { chance: 0.4, x: 640, minDist: 1.7, maxDist: 2.9, speed: 380 },
+  /** 有路線的場景，怪和箱子都沿路線走，不從街道盡頭走來 */
+  routes: undefined as Route[] | undefined,
+  train: undefined as TrainSpec | undefined,
   /** 開局前先讓街道運轉幾秒，一開始就有怪可打 */
   prefillSeconds: 6,
 
@@ -59,10 +73,16 @@ export const CONFIG = {
     fat: { hp: 16, tickets: 8, cross: 16, w: 200, h: 300 },
     crab: { hp: 2, tickets: 2, cross: Infinity, sidle: 280, w: 190, h: 140 },
     puffer: { hp: 8, tickets: 4, cross: 13, w: 190, h: 220, grow: [0.6, 1.25], burst: true },
+    lady: { hp: 1, tickets: 1, cross: Infinity, pace: 165, group: 3, w: 130, h: 262 },
+    dog: { hp: 1, tickets: 1, cross: Infinity, pace: 330, group: 4, w: 170, h: 120 },
+    bomb: { hp: 8, tickets: 4, cross: Infinity, pace: 135, w: 170, h: 290, burst: true },
+    taxi: { hp: 8, tickets: 4, cross: Infinity, pace: 280, w: 280, h: 260 },
+    rugby: { hp: 10, tickets: 5, cross: Infinity, pace: 95, charge: 3.5, w: 200, h: 310 },
+    seer: { hp: 24, tickets: 12, cross: Infinity, w: 220, h: 400 },
   } as Record<MonsterKind, MonsterSpec>,
 
   /** 箱子和空投的 every 是開槍秒數（每一槍的冷卻時間加總）。停火不會有補給，才不能靠等補給一直玩 */
-  crate: { hp: 2, w: 124, h: 104, cross: 14, every: 3.5, ammo: 5, gunChance: 0.05 },
+  crate: { hp: 2, w: 124, h: 104, cross: 14, every: 3.5, ammo: 5, gunChance: 0.05, pace: 0, group: 1 },
   airdrop: { hp: 3, w: 160, h: 290, every: 18, life: 8, dist: 1.7, fromY: 520, toY: 40, halfWidth: 380 },
 
   weapons: {
@@ -70,11 +90,17 @@ export const CONFIG = {
     gatling: { rate: 6, bullets: [-34, 0, 34], damage: 1 },
     shotgun: { rate: 2.5, bullets: [-75, -45, -15, 0, 15, 45, 75], damage: 1 },
     lightning: { rate: 3, bullets: [0], damage: 2 },
+    ice: { rate: 3, bullets: [0], damage: 2 },
   } as Record<WeaponKind, WeaponSpec>,
-  /** 強力武器的持續秒數與附贈子彈 */
-  special: { seconds: 8, ammo: { gatling: 15, shotgun: 10, lightning: 10 } as Record<SpecialWeapon, number> },
+  /** 強力武器的持續秒數與附贈子彈；guns 是抽獎箱，放兩份就有兩倍機會 */
+  special: {
+    seconds: 8, ammo: { gatling: 15, shotgun: 10, lightning: 10, ice: 10 } as Record<SpecialWeapon, number>,
+    guns: ['gatling', 'shotgun', 'lightning'] as SpecialWeapon[],
+  },
   /** 閃電槍打中怪之後，再電到附近幾隻 */
   chain: { radius: 380, count: 4, damage: 1 },
+  /** 冰爆槍打中怪之後，附近幾隻一起扣血、結冰 */
+  ice: { radius: 260, count: 5, damage: 1, seconds: 2.5 },
 
   explosion: { damage: 4, radius: 320, delay: 0.15 },
 
@@ -97,8 +123,11 @@ export const CONFIG = {
     ],
   },
 
-  /** 收集任務：每題兩種怪，pause 是完成後隔多久換題 */
-  mission: { tickets: 10, pause: 2, need: { office: 12, rider: 6, gas: 3, fat: 1 } as Partial<Record<MonsterKind, number>> },
+  /** 算命仙：不停街，站在 at 停留 stay 秒；每一槍打中他，水晶球電附近 count 隻 */
+  seer: { stay: 12, at: { x: 0, y: 0, dist: 2 }, radius: 480, count: 3, damage: 1 },
+
+  /** 收集任務：每題兩種怪，pause 是完成後隔多久換題；兩種都屬於 big 時給 bigTickets 張 */
+  mission: { tickets: 10, bigTickets: 20, big: [] as MonsterKind[], pause: 2, need: { office: 12, rider: 6, gas: 3, fat: 1 } as Partial<Record<MonsterKind, number>> },
 
   /** 電腦隊友。gap 是平均幾秒開一槍；near 是離你的準星多近就不碰；claim 是你打中過的怪保留幾秒；side 是偏好的街道左右側 */
   ally: {
@@ -122,7 +151,10 @@ export const CONFIG = {
 
 export type GameConfig = typeof CONFIG;
 
-/** 每個場景就是一份設定；漁港只換怪、任務和魔王 */
+/** 車站裡和街道共用的怪，改成照步速沿路線走 */
+const { office, fat } = CONFIG.monsters;
+
+/** 每個場景就是一份設定；漁港只換怪、任務和魔王，車站連鏡頭和走法都換 */
 export const SCENES: Record<SceneId, GameConfig> = {
   street: CONFIG,
   harbor: {
@@ -130,5 +162,21 @@ export const SCENES: Record<SceneId, GameConfig> = {
     spawn: { ...CONFIG.spawn, weights: { office: 60, crab: 20, puffer: 10, fat: 4 } },
     mission: { ...CONFIG.mission, need: { office: 12, crab: 4, puffer: 3, fat: 1 } },
     boss: { ...CONFIG.boss, kind: 'octopus' },
+  },
+  station: {
+    ...CONFIG,
+    camera: STATION_CAMERA,
+    street: { far: 3.6, near: 0, halfWidth: 900, depthScale: STATION_DEPTH },
+    routes: ROUTES,
+    train: { first: 2, away: 9, arrive: 1.6, open: 4, leave: 1.8, crowd: 3 },
+    prefillSeconds: 11,
+    spawn: { ...CONFIG.spawn, weights: { office: 40, lady: 11, dog: 10, bomb: 11, taxi: 9, rugby: 5, fat: 6 } },
+    monsters: { ...CONFIG.monsters, office: { ...office, pace: 150 }, fat: { ...fat, pace: 115 } },
+    crate: { ...CONFIG.crate, every: 3.6, pace: 125, group: 3 },
+    airdrop: { ...CONFIG.airdrop, dist: 2.1, fromY: 900, halfWidth: 480 },
+    special: { ...CONFIG.special, guns: ['ice', 'ice', 'ice', 'gatling', 'shotgun', 'lightning'] },
+    mission: { ...CONFIG.mission, big: ['bomb', 'taxi', 'fat'], need: { office: 6, lady: 6, dog: 6, bomb: 2, taxi: 1, fat: 1 } },
+    boss: { ...CONFIG.boss, kind: 'seer' },
+    seer: { ...CONFIG.seer, at: floor(ROOM.grate.a, ROOM.grate.b) },
   },
 };

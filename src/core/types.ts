@@ -22,6 +22,18 @@ export interface Target {
   readonly look: number;
   /** 真人上次打中的時間，隊友會避開 */
   claimed?: number;
+  /** 沿路線走的怪才有 */
+  walk?: Walk;
+  /** 還要結冰幾秒 */
+  frozen?: number;
+  /** 算命仙才有：還會停留幾秒 */
+  stay?: number;
+}
+
+/** 正在走的路線；leg 是下一個要走到的點 */
+export interface Walk {
+  readonly path: readonly Spot[];
+  leg: number;
 }
 
 /** 準星平面上的一點 */
@@ -41,6 +53,7 @@ export interface PlayerInput extends Aim {
   taps?: number;
 }
 
+export type TrainStage = 'away' | 'arrive' | 'open' | 'leave';
 export type CrateReward = 'ammo' | SpecialWeapon;
 
 /** 街道上的一點 */
@@ -56,6 +69,9 @@ export type GameEvent =
   | { type: 'empty'; player: number }
   | { type: 'hit'; player: number; id: number; damage: number }
   | { type: 'chain'; from: Spot; to: Spot[] }
+  | { type: 'freeze'; player: number; at: Spot; ids: number[] }
+  | { type: 'shock'; player: number; id: number; to: (Spot & { id: number })[] }
+  | { type: 'train'; stage: TrainStage }
   | ({ type: 'kill'; player: number; id: number; kind: MonsterKind; tickets: number } & Spot)
   | ({ type: 'explode' } & Spot)
   | ({ type: 'open'; player: number; id: number; kind: 'crate' | 'airdrop'; reward: CrateReward; ammo: number } & Spot)

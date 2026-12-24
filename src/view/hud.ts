@@ -5,12 +5,13 @@ import { allyIcon, bossIcon, characterIcon } from './characters';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const NAMES: Record<MonsterKind | 'crate', string> = { office: '上班族', rider: '外送員', gas: '瓦斯桶', fat: '大胃王', crab: '螃蟹', puffer: '河豚', crate: '箱子' };
+const NAMES: Record<MonsterKind | 'crate', string> = { office: '上班族', rider: '外送員', gas: '瓦斯桶', fat: '大胃王', crab: '螃蟹', puffer: '河豚', lady: '女乘客', dog: '流浪狗', bomb: '炸彈頭', taxi: '小黃司機', rugby: '橄欖球員', seer: '算命仙', crate: '箱子' };
 const BOSSES: Record<BossKind, { name: string; ready: string; unit: string }> = {
   tea: { name: '珍奶魔王', ready: '狂點畫面！', unit: '下' },
   octopus: { name: '章魚燒魔王', ready: '射亮的章魚燒！', unit: '顆' },
+  seer: { name: '算命仙', ready: '', unit: '下' },
 };
-const PLACES: Record<SceneId, string> = { street: '夜市大街', harbor: '漁港碼頭' };
+const PLACES: Record<SceneId, string> = { street: '夜市大街', harbor: '漁港碼頭', station: '地下車站' };
 export type Tally = Record<MonsterKind | 'crate', number>;
 
 /** 計分板：只在數字改變時更新網頁元件。 */
@@ -39,8 +40,9 @@ export class Hud {
     const aim = holding ? '移到怪最多的地方，放開就發射！' : '按住瞄準，放開就發射！';
     const busy = game.boss.active || game.jackpot.active;
     this.jackpot(game);
-    this.text('hint', busy ? '' : player.launcher.aiming ? aim : this.lamp(game) || this.hint(ammo, coins, hasFired));
+    this.text('hint', busy ? '' : player.launcher.aiming ? aim : this.lamp(game) || this.seer(game) || this.hint(ammo, coins, hasFired));
     this.mission(player.mission.items, player.mission.complete);
+    this.text('mission-reward', `獎 ${player.mission.reward} 張`);
     this.special(game);
   }
 
@@ -72,6 +74,11 @@ export class Hud {
     return `燈籠亮了！再 ${config.jackpot.lamps - jackpot.lamps} 盞就挑戰大獎`;
   }
 
+  /** 算命仙剛登場的幾秒，說明為什麼要打他 */
+  private seer({ targets, config }: Game): string {
+    return targets.some((t) => t.stay !== undefined && t.stay > config.seer.stay - 4) ? '打算命仙，水晶球會電旁邊的殭屍！' : '';
+  }
+
   lit(time: number): void {
     this.lampUntil = time + 2.5;
   }
@@ -100,7 +107,7 @@ export class Hud {
     for (const id of Object.keys(bests) as SceneId[]) {
       const card = $(`go-${id}`);
       card.querySelector('.record')!.textContent = bests[id] ? `最佳 ${bests[id]} 張` : '還沒玩過';
-      card.classList.toggle('new', id === 'harbor' && !bests[id]);
+      card.classList.toggle('new', id === 'station' && !bests[id]);
     }
   }
 
@@ -109,8 +116,10 @@ export class Hud {
     $('result-title').textContent = record ? '新紀錄！' : '收攤結算';
     $('result-tickets').textContent = String(tickets);
     $('result-best').textContent = record ? `這是你在${PLACES[place]}最好的一局` : `${PLACES[place]}最佳紀錄 ${best} 張`;
-    $('result-list').innerHTML = ([...Object.keys(SCENES[place].spawn.weights), 'crate'] as (MonsterKind | 'crate')[])
-      .map((kind) => `<li>${characterIcon(kind)}${tally[kind]}<small>${NAMES[kind]}</small></li>`).join('');
+    const { spawn, boss, routes } = SCENES[place];
+    // 算命仙走在街上、算在打倒的怪裡；車站的箱子長得不一樣
+    $('result-list').innerHTML = ([...Object.keys(spawn.weights), ...(boss.kind === 'seer' ? ['seer'] : []), 'crate'] as (MonsterKind | 'crate')[])
+      .map((kind) => `<li>${characterIcon(kind === 'crate' && routes ? 'box' : kind)}${tally[kind]}<small>${NAMES[kind]}</small></li>`).join('');
   }
 
   private hint(ammo: number, coins: number, hasFired: boolean): string {

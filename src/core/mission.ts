@@ -19,6 +19,12 @@ export class Mission {
 
   get complete(): boolean { return this.items.every((i) => i.done >= i.need); }
 
+  /** 完成這一題給幾張 */
+  get reward(): number {
+    const { big, bigTickets, tickets } = this.config.mission;
+    return this.items.every((i) => big.includes(i.kind)) ? bigTickets : tickets;
+  }
+
   tick(dt: number): void {
     if (!this.complete) return;
     this.wait -= dt;

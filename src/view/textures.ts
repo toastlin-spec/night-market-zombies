@@ -1,5 +1,5 @@
 import type { TargetKind, WeaponKind } from '../config';
-import { CHARACTER_DEFS, drawBoss, drawCharacter, drawOctopusArms, drawOctopusBody, drawRocket, drawTakoyaki, framesOf, INK, SKINS } from './characters';
+import { CHARACTER_DEFS, drawBoss, drawCharacter, drawOctopusArms, drawOctopusBody, drawRocket, drawTakoyaki, framesOf, INK, SKINS, type ArtKind } from './characters';
 
 /** 角色貼圖：512 見方才能產生縮小版，遠處的角色才不會閃爍 */
 export const ART = { size: 512, scale: 1.38, footY: 470 };
@@ -18,7 +18,7 @@ export const SEAT_COLORS = ['#5aa9ff', '#7ddf64', '#ff7486'];
 export const FONT = `900 %px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif`;
 
 export type Art = Map<string, HTMLCanvasElement>;
-export const characterKey = (kind: TargetKind, skin: number, frame: number) => `${kind}-${skin}-${frame}`;
+export const characterKey = (kind: ArtKind, skin: number, frame: number) => `${kind}-${skin}-${frame}`;
 export const skinIndex = (kind: TargetKind, look: number) => Math.min(SKINS[kind].length - 1, Math.floor(look * SKINS[kind].length));
 
 function canvas(width: number, height: number, draw: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
@@ -118,6 +118,7 @@ const TURRETS: Record<WeaponKind | 'rocket', TurretSpec> = {
   gatling: { barrels: [[44, 38, 40, 120, '#ffb52e'], [172, 38, 40, 120, '#ffb52e'], [106, 16, 44, 142, '#ffd95a']], half: 102, body: '#ff5a3c' },
   shotgun: { barrels: [[66, 34, 58, 124, '#ff8f5a'], [132, 34, 58, 124, '#ff8f5a'], [56, 22, 144, 34, '#ffd0a8']], half: 92, body: '#b5432f' },
   lightning: { barrels: [[108, 40, 40, 118, '#e9dcff'], [80, 60, 96, 20, '#a45cff'], [80, 94, 96, 20, '#a45cff']], half: 74, body: '#6a35c9' },
+  ice: { barrels: [[96, 30, 64, 128, '#dff6ff'], [84, 22, 88, 34, '#8fe4ff'], [72, 96, 112, 20, '#5ab8ec']], half: 78, body: '#2f7fc0' },
   rocket: { barrels: [[74, 52, 108, 110, '#ff5a3c'], [62, 40, 132, 30, '#ffb52e']], half: 88, body: '#8a2740' },
 };
 const turret = ({ barrels, half, body }: TurretSpec, orb = false) =>
@@ -242,6 +243,7 @@ export async function createArt(): Promise<Art> {
       }
     });
   }
+  for (let frame = 0; frame < framesOf('box'); frame++) jobs.push(rasterize(drawCharacter('box', '', frame)).then((c) => art.set(characterKey('box', 0, frame), c)));
   for (const hurt of [false, true]) jobs.push(rasterize(drawBoss(hurt), BOSS_ART).then((c) => art.set(hurt ? 'boss-hurt' : 'boss', c)));
   const box = (key: string, body: string, x: number, y: number, w: number, h: number, scale: number) => jobs.push(rasterBox(body, x, y, w, h, scale).then((c) => art.set(key, c)));
   const { width, height, top, body, scale } = OCTO_ART;
@@ -320,16 +322,50 @@ export async function createArt(): Promise<Art> {
     g.strokeStyle = '#4fb6d8';
     g.stroke();
   }));
-  for (const kind of ['gas', 'puffer']) art.set(`value-${kind}`, label('4', 64, '#ffd93b'));
+  // 光柱：左右漸層，上下等寬
+  art.set('beam', canvas(256, 64, (g) => {
+    const fill = g.createLinearGradient(0, 0, 256, 0);
+    for (const [at, color] of [[0, 'rgba(255,122,30,0)'], [0.16, 'rgba(255,150,40,.85)'], [0.32, 'rgba(255,225,74,1)'], [0.42, '#fff'], [0.58, '#fff'], [0.68, 'rgba(255,225,74,1)'], [0.84, 'rgba(255,150,40,.85)'], [1, 'rgba(255,122,30,0)']] as const) fill.addColorStop(at, color);
+    g.fillStyle = fill;
+    g.fillRect(0, 0, 256, 64);
+  }));
+  // 冰塊：底部對齊腳底，半透明才看得到裡面的怪
+  art.set('ice', canvas(256, 256, (g) => {
+    const path = (points: [number, number][]) => { g.beginPath(); for (const [x, y] of points) g.lineTo(x, y); g.closePath(); };
+    g.lineJoin = 'round';
+    path([[26, 250], [8, 176], [34, 96], [58, 124], [84, 34], [124, 88], [158, 12], [186, 92], [218, 70], [248, 168], [232, 250]]);
+    g.fillStyle = 'rgba(143,228,255,.5)';
+    g.fill();
+    g.lineWidth = 9;
+    g.strokeStyle = 'rgba(232,250,255,.95)';
+    g.stroke();
+    g.lineWidth = 6;
+    g.strokeStyle = 'rgba(255,255,255,.75)';
+    for (const [x0, y0, x1, y1] of [[84, 60, 72, 160], [158, 44, 170, 170], [214, 104, 208, 200], [42, 132, 48, 214]] as const) { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+  }));
+  art.set('shard', canvas(48, 48, (g) => {
+    g.beginPath();
+    for (const [x, y] of [[24, 3], [42, 28], [22, 45], [7, 22]] as const) g.lineTo(x, y);
+    g.closePath();
+    g.fillStyle = '#dff6ff';
+    g.fill();
+    g.lineWidth = 4;
+    g.strokeStyle = '#5ab8ec';
+    g.stroke();
+  }));
+  for (const kind of ['gas', 'puffer', 'bomb', 'taxi']) art.set(`value-${kind}`, label('4', 64, '#ffd93b'));
+  art.set('value-rugby', label('5', 68, '#ffd93b'));
   art.set('value-fat', label('8', 76, '#ffd93b'));
   for (let n = 1; n <= 9; n++) art.set(`pop-${n}`, n < 4 ? label(`+${n}`, 56, '#fff8e0') : label(`+${n}`, 80 + n * 3, '#ffd93b'));
   art.set('pop-ammo', label('+5 發', 60, '#ffc53d'));
   art.set('pop-gatling', label('機關槍！', 104, '#ffd93b'));
   art.set('pop-shotgun', label('散彈槍！', 104, '#ff9d5a'));
   art.set('pop-lightning', label('閃電槍！', 104, '#c79bff'));
+  art.set('pop-ice', label('冰爆槍！', 104, '#8fe4ff'));
+  art.set('pop-seer', label('算命仙登場！', 104, '#d9b8ff'));
   art.set('pop-rocket', label('狂熱導彈！', 104, '#ff7a5c'));
   art.set('pop-broken', label('擊破！', 128, '#ffd93b'));
-  art.set('pop-mission', label('任務完成 +10', 88, '#9dff8a'));
+  for (const n of [10, 20]) art.set(`pop-mission-${n}`, label(`任務完成 +${n}`, 88, '#9dff8a'));
   art.set('pop-stall', label('射氣球！', 104, '#ffd93b'));
   art.set('pop-gone', label('收攤！', 96, '#cdbdf0'));
   art.set('pop-chain', label('連環爆！', 88, '#ff8f5a'));

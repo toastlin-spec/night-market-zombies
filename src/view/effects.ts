@@ -10,6 +10,7 @@ const RETICLES: Record<WeaponKind, { hw: number; hh: number; color: number }> = 
   gatling: { hw: 62, hh: 24, color: 0xffe14a },
   shotgun: { hw: 92, hh: 26, color: 0xff9d5a },
   lightning: { hw: 32, hh: 32, color: 0xc79bff },
+  ice: { hw: 40, hh: 40, color: 0x8fe4ff },
 };
 
 /** left：強力武器剩餘比例；empty：沒子彈 */
@@ -26,7 +27,7 @@ export function drawReticle(g: Graphics, { x, y }: Point, k: number, weapon: Wea
     g.lineBetween(x - hw - tick, y, x - hw + tick, y);
     g.lineBetween(x + hw - tick, y, x + hw + tick, y);
   }
-  if (weapon === 'pistol' || weapon === 'lightning') g.fillStyle(color, 1).fillCircle(x, y, 3 * k);
+  if (weapon === 'pistol' || weapon === 'lightning' || weapon === 'ice') g.fillStyle(color, 1).fillCircle(x, y, 3 * k);
   if (weapon === 'pistol') return;
   const [bw, bh, by] = [92 * k, 13 * k, y + hh + 18 * k];
   g.fillStyle(INK, 0.9).fillRoundedRect(x - bw / 2, by, bw, bh, bh / 2);
@@ -79,4 +80,12 @@ export function drawBolt(g: Graphics, from: Point, to: Point, k: number, alpha: 
     for (const p of points.slice(1)) g.lineTo(p.x, p.y);
     g.strokePath();
   }
+}
+
+/** 算命仙頭上的血條 */
+export function drawBar(g: Graphics, { x, y }: Point, width: number, left: number): void {
+  const h = width * 0.13;
+  g.fillStyle(INK, 1).fillRoundedRect(x - width / 2, y - h / 2, width, h, h / 2);
+  const inner = (width - h * 0.5) * Math.max(0, left);
+  if (inner > h * 0.5) g.fillStyle(left < 0.35 ? 0xff5a3c : 0xc79bff, 1).fillRoundedRect(x - width / 2 + h * 0.25, y - h * 0.25, inner, h * 0.5, h * 0.25);
 }

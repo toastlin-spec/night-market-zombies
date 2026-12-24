@@ -4,7 +4,7 @@ import { centerOf, inCircle, isMonster, pickTarget, rectOf } from './geometry';
 import type { Rng } from './rng';
 import type { Aim, PlayerInput, Target } from './types';
 
-/** 電腦隊友：和真人一樣只決定瞄準和開火。不碰箱子、空投和你正在打的怪。 */
+/** 電腦隊友：和真人一樣只決定瞄準和開火。不碰箱子、空投和你正在打的怪，也不打算命仙。 */
 export class Ally {
   private target: Target | undefined;
   /** 這一槍會不會瞄準；不會就故意打在頭頂上方 */
@@ -17,13 +17,13 @@ export class Ally {
 
   input(game: Game, player: Player): PlayerInput {
     const taken = this.taken(game);
-    const open = (t: Target) => isMonster(t.kind) && !taken.has(t);
+    const open = (t: Target) => isMonster(t.kind) && t.stay === undefined && !taken.has(t);
     if (!this.target || !game.targets.includes(this.target) || !open(this.target)) this.target = this.choose(game.targets.filter(open));
     if (this.target) player.aim = this.aimAt(this.target);
     const shot = { ...player.aim, trigger: false, coin: false };
     if (!this.target || game.time < this.next || player.cooldown > 1 || player.lock > 0) return shot;
     // 前面有箱子或你的怪擋住就先不開槍，換一隻瞄
-    const hit = pickTarget(game.targets, shot.u, shot.v, this.config.aimRadius);
+    const hit = pickTarget(game.targets, shot.u, shot.v, this.config.aimRadius, this.config.camera);
     this.target = undefined;
     if (hit && !open(hit)) return shot;
     this.next = game.time + this.rollGap();
@@ -41,7 +41,7 @@ export class Ally {
     const out = new Set(game.targets.filter((t) => t.claimed !== undefined && game.time - t.claimed < claim));
     for (const { launcher, aim } of game.humans) {
       const { u, v } = launcher.flight ?? aim;
-      for (const t of inCircle(game.targets, u, v, launcher.busy ? this.config.rocket.radius : near)) out.add(t);
+      for (const t of inCircle(game.targets, u, v, launcher.busy ? this.config.rocket.radius : near, this.config.camera)) out.add(t);
     }
     return out;
   }
@@ -59,8 +59,8 @@ export class Ally {
   }
 
   private aimAt(t: Target): Aim {
-    if (this.sharp) return centerOf(t);
-    const { left, right, top } = rectOf(t);
+    if (this.sharp) return centerOf(t, this.config.camera);
+    const { left, right, top } = rectOf(t, this.config.camera);
     return { u: (left + right) / 2, v: top - this.config.aimRadius - 14 };
   }
 }

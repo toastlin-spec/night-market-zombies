@@ -1,7 +1,7 @@
 import { SCENES, type SceneId } from '../src/config';
 import { simulate } from '../src/core/balance';
 
-// npm run balance -- [局數] [只跑哪種命中率，0 是全部] [場景 street 或 harbor]
+// npm run balance -- [局數] [只跑哪種命中率，0 是全部] [場景 street、harbor 或 station]
 
 const games = Number(process.argv[2] ?? 3000);
 const only = Number(process.argv[3] ?? 0);
@@ -12,9 +12,9 @@ for (const [name, accuracy] of levels) {
   if (only && accuracy !== only) continue;
   const r = simulate(accuracy, games, SCENES[scene]);
   console.log(
-    `${scene === 'street' ? '夜市' : '漁港'} ${name}（${games} 局）｜一局 ${f(r.seconds)} 秒（${f(r.shortest)}-${f(r.longest)}）｜彩票 ${f(r.tickets)}｜` +
+    `${{ street: '夜市', harbor: '漁港', station: '車站' }[scene]} ${name}（${games} 局）｜一局 ${f(r.seconds)} 秒（${f(r.shortest)}-${f(r.longest)}）｜彩票 ${f(r.tickets)}｜` +
       `武器 ${f(r.guns, 1)} 次｜導彈 ${f(r.rockets, 1)} 次，每發 ${f(r.perRocket)} 張｜魔王 ${f(r.bosses, 1)} 次，每次 ${f(r.perBoss)} 張｜任務 ${f(r.missions, 1)} 個｜` +
       `挑戰 ${f(r.challenges, 1)} 次（${f(r.reached * 100)}% 的局遇到），全破 ${f(r.winRate * 100)}%，每局大獎 ${f(r.jackpotTickets)} 張｜隊友各 ${f(r.allyTickets)} 張｜` +
-      `每秒彩票 普通槍 ${f(r.rate.pistol, 2)}、機關槍 ${f(r.rate.gatling, 2)}、散彈槍 ${f(r.rate.shotgun, 2)}、閃電槍 ${f(r.rate.lightning, 2)}`,
+      `每秒彩票 普通槍 ${f(r.rate.pistol, 2)}、機關槍 ${f(r.rate.gatling, 2)}、散彈槍 ${f(r.rate.shotgun, 2)}、閃電槍 ${f(r.rate.lightning, 2)}${r.rate.ice ? `、冰爆槍 ${f(r.rate.ice, 2)}` : ''}`,
   );
 }

@@ -81,6 +81,21 @@ export class TeaBoss extends Boss {
   }
 }
 
+/** 算命仙：只管多久來一次。他走進街道裡和其他怪一起打，街道不停，所以從來不算「進行中」。 */
+export class Seer extends Boss {
+  readonly need = 0;
+  protected readonly seconds = 0;
+  protected readonly bonus = 0;
+
+  override begin(): void {
+    this.clock = 0;
+  }
+
+  protected prize(): number {
+    return 0;
+  }
+}
+
 /** 一隻觸手舉著的章魚燒 */
 export interface Arm extends Aim {
   /** 還會亮幾秒；0 是暗的，打不中 */
@@ -150,5 +165,5 @@ export class Octopus extends Boss {
   }
 }
 
-export const createBoss = (config: GameConfig, rng: Rng): TeaBoss | Octopus =>
-  config.boss.kind === 'octopus' ? new Octopus(config, rng) : new TeaBoss(config);
+export const createBoss = (config: GameConfig, rng: Rng): TeaBoss | Octopus | Seer =>
+  config.boss.kind === 'octopus' ? new Octopus(config, rng) : config.boss.kind === 'seer' ? new Seer(config) : new TeaBoss(config);

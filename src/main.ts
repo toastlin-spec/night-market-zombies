@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { SCENES, type SceneId } from './config';
+import { CONFIG, SCENES, type SceneId } from './config';
 import { Game, TICKS_PER_SECOND } from './core/game';
 import type { GameEvent, PlayerInput } from './core/types';
 import { Controls } from './input/controls';
@@ -9,6 +9,7 @@ import { $, Hud, type Tally } from './view/hud';
 import { layoutFor, toAim } from './view/layout';
 import { StreetScene } from './view/scene';
 import { drawHarbor } from './view/harbor';
+import { drawStation } from './view/station';
 import { drawStreet, streetViewBox } from './view/street';
 import { createArt, FONT } from './view/textures';
 
@@ -18,12 +19,12 @@ const MAX_STEPS = 6;
 const MAX_PIXELS = 2_600_000;
 
 type Mode = 'title' | 'playing' | 'paused' | 'result';
-const newTally = (): Tally => ({ office: 0, rider: 0, gas: 0, fat: 0, crab: 0, puffer: 0, crate: 0 });
+const newTally = () => Object.fromEntries([...Object.keys(CONFIG.monsters), 'crate'].map((kind) => [kind, 0])) as Tally;
 
 const PLACES = Object.keys(SCENES) as SceneId[];
-const BACKDROPS: Record<SceneId, () => string> = { street: drawStreet, harbor: drawHarbor };
+const BACKDROPS: Record<SceneId, () => string> = { street: drawStreet, harbor: drawHarbor, station: drawStation };
 /** 夜市大街沿用只有一個場景時的名稱，舊紀錄才會留著 */
-const BEST_KEYS: Record<SceneId, string> = { street: 'best', harbor: 'best.harbor' };
+const BEST_KEYS: Record<SceneId, string> = { street: 'best', harbor: 'best.harbor', station: 'best.station' };
 
 class App {
   private mode: Mode = 'title';
@@ -60,7 +61,7 @@ class App {
 
     this.showMute();
     this.hud.best(this.best, this.place);
-    this.travel(load('place') === 'harbor' ? 'harbor' : 'street');
+    this.travel(PLACES.find((id) => id === load('place')) ?? 'street');
     this.resize();
     for (const id of PLACES) $<HTMLButtonElement>(`go-${id}`).disabled = false;
   }
@@ -73,9 +74,9 @@ class App {
   /** 換到另一個場景：背景、怪物的畫法和紀錄一起換 */
   private travel(to: SceneId): void {
     if (to === this.place) return;
-    this.place = this.scene.place = to;
+    this.place = to;
     $('street').innerHTML = BACKDROPS[to]();
-    this.scene.clear();
+    this.scene.travel(to);
     this.game = this.backdrop();
     this.hud.best(this.best, to);
     save('place', to);
@@ -188,6 +189,8 @@ class App {
         case 'impact': sound.play('impact'); break;
         case 'bossHit': sound.play('tap'); break;
         case 'mission': sound.play('mission'); break;
+        case 'shock': sound.play('shock'); break;
+        case 'train': if (e.stage !== 'away') sound.play(({ arrive: 'trainIn', open: 'trainOpen', leave: 'trainOut' } as const)[e.stage]); break;
         case 'boss':
           if (e.stage === 'enter') {
             sound.play('boss');
@@ -264,7 +267,7 @@ class App {
 async function boot(): Promise<void> {
   $('street').innerHTML = drawStreet();
   // 字型載不到就用系統字型，不讓玩家乾等
-  const font = document.fonts.load(FONT.replace('%', '40'), '+0123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成射氣球收攤大獎！').catch(() => undefined);
+  const font = document.fonts.load(FONT.replace('%', '40'), '+0123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成射氣球收攤大獎冰算命仙登場！').catch(() => undefined);
   await Promise.race([font, new Promise((done) => setTimeout(done, 2500))]);
   const scene = new StreetScene(await createArt());
   scene.onReady = () => {

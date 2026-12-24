@@ -1,16 +1,18 @@
 import { Ally } from './ally';
 import { CONFIG, type GameConfig, type MonsterKind, type SpecialWeapon, type TargetKind, type WeaponKind } from '../config';
-import { createBoss, Octopus, type TeaBoss } from './boss';
+import type { Route } from '../config/station';
+import { createBoss, Octopus, Seer, TeaBoss } from './boss';
 import { inCircle, isMonster, pickTarget, within } from './geometry';
 import { Jackpot } from './jackpot';
 import { Ledger } from './ledger';
 import { Mission } from './mission';
 import { createRng, type Rng } from './rng';
 import { Launcher } from './rocket';
-import type { Aim, CrateReward, GameEvent, PlayerInput, Target } from './types';
+import { advance, between } from './route';
+import { Train } from './train';
+import type { Aim, CrateReward, GameEvent, PlayerInput, Spot, Target } from './types';
 
 export const TICKS_PER_SECOND = 60;
-export const SPECIAL_WEAPONS: readonly SpecialWeapon[] = ['gatling', 'shotgun', 'lightning'];
 const DT = 1 / TICKS_PER_SECOND;
 
 export interface Player {
@@ -32,6 +34,8 @@ export interface Player {
   sinceShot: number;
 }
 
+const spot = ({ x, y, dist }: Spot): Spot => ({ x, y, dist });
+
 interface Blast {
   player: Player;
   /** 由導彈引爆，彩票不再替導彈充能 */
@@ -42,14 +46,18 @@ interface Blast {
   left: number;
 }
 
+/** 一群怪裡還沒出場的，依序從同一個地方走出來 */
+interface Waiting { kind: TargetKind; route: Route; t: number; left: number }
+
 /** 遊戲規則。不認得畫面、聲音或瀏覽器，每次 step 前進 1/60 秒。 */
 export class Game {
   readonly config: GameConfig;
   readonly players: Player[] = [];
   /** 真人；補給、魔王、結束條件都只看他們 */
   readonly humans: readonly Player[];
-  readonly boss: TeaBoss | Octopus;
+  readonly boss: TeaBoss | Octopus | Seer;
   readonly jackpot: Jackpot;
+  readonly train: Train | undefined;
   targets: Target[] = [];
   phase: 'playing' | 'over' = 'playing';
   time = 0;
@@ -57,6 +65,7 @@ export class Game {
   private readonly rng: Rng;
   private events: GameEvent[] = [];
   private blasts: Blast[] = [];
+  private queue: Waiting[] = [];
   private nextId = 1;
   private spawnIn = 0;
   /** 還要再開槍幾秒才有下一個補給 */
@@ -69,6 +78,7 @@ export class Game {
     this.rng = createRng(opts.seed);
     this.boss = createBoss(this.config, this.rng);
     this.jackpot = new Jackpot(this.config, this.rng);
+    this.train = this.config.train && new Train(this.config.train, this.config.prefillSeconds);
     this.crateIn = this.rollCrateGap();
     this.airdropIn = this.config.airdrop.every;
     this.overIn = this.config.overDelay;
@@ -167,6 +177,14 @@ export class Game {
     return target;
   }
 
+  /** 從路線的起點出場；t 是在兩條邊線之間的位置，0 到 1 */
+  enter(kind: TargetKind, route: Route, t: number): Target {
+    const path = between(route.rails, t);
+    const target = this.spawn(kind, path[0]!);
+    target.walk = { path, leg: 1 };
+    return target;
+  }
+
   giveWeapon(player: Player, weapon: SpecialWeapon): void {
     player.weapon = weapon;
     player.weaponLeft = this.config.special.seconds;
@@ -180,7 +198,8 @@ export class Game {
   }
 
   rollGun(): SpecialWeapon {
-    return SPECIAL_WEAPONS[Math.floor(this.rng() * SPECIAL_WEAPONS.length)]!;
+    const { guns } = this.config.special;
+    return guns[Math.floor(this.rng() * guns.length)]!;
   }
 
   private insertCoin(player: Player): void {
@@ -190,11 +209,13 @@ export class Game {
   }
 
   private updateSpawns(): void {
-    const { spawn } = this.config;
+    const { spawn, routes } = this.config;
+    if (routes) this.updateQueue(routes);
     this.spawnIn -= DT;
     if (this.spawnIn <= 0 && this.groundCount() < spawn.cap) {
       this.spawnIn = spawn.every;
-      if (this.crateIn <= 0) {
+      if (routes) this.spawnGroup(routes);
+      else if (this.crateIn <= 0) {
         this.crateIn += this.rollCrateGap();
         this.spawn('crate');
       } else this.spawn(this.rollKind(), this.rng() < this.config.side.chance ? { from: 'side' } : {});
@@ -205,12 +226,50 @@ export class Game {
     }
   }
 
+  /** 有路線的場景：箱子時間到就出箱子，否則抽一種怪，一次出一群 */
+  private spawnGroup(routes: readonly Route[]): void {
+    const { spawn, crate, monsters } = this.config;
+    const kind = this.crateIn <= 0 ? 'crate' : this.rollKind();
+    const size = (kind === 'crate' ? crate.group : monsters[kind].group) ?? 1;
+    if (kind === 'crate') for (let i = 0; i < size; i++) this.crateIn += this.rollCrateGap();
+    const open = routes.filter((r) => !r.door && r.kinds.includes(kind));
+    this.line(kind, size, open[Math.floor(this.rng() * open.length)]!, 0);
+    this.spawnIn = spawn.every * size;
+  }
+
+  /** 排成一列，前後隔一個身體 */
+  private line(kind: MonsterKind | 'crate', size: number, route: Route, delay: number): void {
+    const { w, pace } = kind === 'crate' ? this.config.crate : this.config.monsters[kind];
+    const t = this.rng();
+    for (let i = 0; i < size; i++) this.queue.push({ kind, route, t, left: delay + (i * w * 1.1) / pace! });
+  }
+
+  /** 列車開門時，每個車門放出幾隻；整體出怪的速度不變 */
+  private updateQueue(routes: readonly Route[]): void {
+    const stage = this.train?.tick(DT);
+    if (stage) this.events.push({ type: 'train', stage });
+    if (stage === 'open') {
+      const { crowd } = this.train!.spec;
+      for (const route of routes) {
+        if (!route.door) continue;
+        for (let i = 0; i < crowd; i++) this.line(route.kinds[Math.floor(this.rng() * route.kinds.length)]!, 1, route, 0.4 + i * 0.9);
+        this.spawnIn += crowd * this.config.spawn.every;
+      }
+    }
+    if (this.queue.length === 0) return;
+    for (const w of this.queue) w.left -= DT;
+    const due = this.queue.filter((w) => w.left <= 0);
+    if (due.length === 0) return;
+    this.queue = this.queue.filter((w) => w.left > 0);
+    for (const { kind, route, t } of due) this.enter(kind, route, t);
+  }
+
   private rollCrateGap(): number {
     return this.config.crate.every * (0.5 + this.rng());
   }
 
   private groundCount(): number {
-    let n = 0;
+    let n = this.queue.length;
     for (const t of this.targets) if (t.kind !== 'airdrop') n++;
     return n;
   }
@@ -233,6 +292,18 @@ export class Game {
       if (t.kind === 'airdrop') {
         t.y -= ((airdrop.fromY - airdrop.toY) / airdrop.life) * DT;
         if (t.age >= airdrop.life) gone.push(t);
+      } else if (t.stay !== undefined) {
+        t.stay -= DT;
+        if (t.stay > 1e-9) continue;
+        gone.push(t);
+        this.events.push({ type: 'boss', stage: 'gone' });
+      } else if (t.frozen) {
+        t.frozen = Math.max(0, t.frozen - DT);
+      } else if (t.walk) {
+        const { leg, ...at } = advance(t, t.walk, this.paceOf(t) * DT, street.depthScale);
+        Object.assign(t, at);
+        t.walk.leg = leg;
+        if (leg >= t.walk.path.length) gone.push(t);
       } else {
         t.dist -= t.speed * DT;
         const off = t.lane - t.x;
@@ -246,6 +317,13 @@ export class Game {
     }
   }
 
+  /** 沿路線走的怪每秒走多遠；橄欖球員血越少越快 */
+  paceOf(t: Target): number {
+    if (!isMonster(t.kind)) return this.config.crate.pace;
+    const { pace = 0, charge = 0, hp } = this.config.monsters[t.kind];
+    return pace * (1 + charge * (1 - t.hp / hp));
+  }
+
   private updateBoss(inputs: readonly PlayerInput[]): void {
     const { boss } = this;
     if (boss.stage === 'tap') {
@@ -254,7 +332,7 @@ export class Game {
         if (boss instanceof Octopus) {
           const arm = boss.active && this.freeShot(player, input, this.config.octopus.rate) ? boss.shoot(input) : undefined;
           if (arm !== undefined) this.hitBoss(player, { arm });
-        } else for (let n = boss.strikes(input, DT); n > 0 && boss.active; n--) this.hitBoss(player);
+        } else if (boss instanceof TeaBoss) for (let n = boss.strikes(input, DT); n > 0 && boss.active; n--) this.hitBoss(player);
       }
     }
     const stage = boss.active ? boss.tick(DT) : 'broken';
@@ -331,6 +409,7 @@ export class Game {
     if (!this.boss.due) return;
     this.boss.begin();
     this.events.push({ type: 'boss', stage: 'enter' });
+    if (this.boss instanceof Seer) this.spawn('seer', this.config.seer.at).stay = this.config.seer.stay;
   }
 
   private updateAim(player: Player, input: PlayerInput | undefined): void {
@@ -344,7 +423,7 @@ export class Game {
     if (!at) return;
     this.events.push({ type: 'impact', player: player.index, ...at });
     const { radius, damage } = this.config.rocket;
-    const caught = inCircle(this.targets, at.u, at.v, radius);
+    const caught = inCircle(this.targets, at.u, at.v, radius, this.config.camera);
     for (const t of caught) this.damage(player, t, damage, true);
     if (caught.length >= this.config.jackpot.rocketKills) this.lightLamp(player);
   }
@@ -380,26 +459,55 @@ export class Game {
     // 先發出射擊事件，畫面才會先看到子彈、再看到擊中
     const bullets: { u: number; v: number; hit?: number }[] = [];
     this.events.push({ type: 'shot', player: player.index, weapon, bullets });
+    let shocked = false;
     for (const offset of spec.bullets) {
       const u = input.u + offset;
-      const target = pickTarget(this.targets, u, input.v, this.config.aimRadius);
+      const target = pickTarget(this.targets, u, input.v, this.config.aimRadius, this.config.camera);
       bullets.push(target ? { u, v: input.v, hit: target.id } : { u, v: input.v });
       if (!target) continue;
-      const near = weapon === 'lightning' && isMonster(target.kind) ? this.chainFrom(target) : [];
+      const near = !isMonster(target.kind) ? [] : weapon === 'lightning' ? this.chainFrom(target) : weapon === 'ice' ? this.freeze(player, target) : [];
       this.damage(player, target, spec.damage);
-      for (const t of near) this.damage(player, t, this.config.chain.damage);
+      for (const t of near) this.damage(player, t, weapon === 'ice' ? this.config.ice.damage : this.config.chain.damage);
+      if (target.stay === undefined || shocked) continue;
+      shocked = true;
+      this.shock(player, target);
     }
+  }
+
+  /** 冰爆槍：打中的怪和附近幾隻一起結冰，回傳被波及的 */
+  private freeze(player: Player, target: Target): Target[] {
+    const { radius, count, seconds } = this.config.ice;
+    const near = this.around(target, radius, count);
+    const caught = [target, ...near].filter((t) => t.stay === undefined);
+    for (const t of caught) t.frozen = seconds;
+    this.events.push({ type: 'freeze', player: player.index, at: spot(target), ids: caught.map((t) => t.id) });
+    return near;
+  }
+
+  /** 算命仙被打中，水晶球放電 */
+  private shock(player: Player, seer: Target): void {
+    const { radius, count, damage } = this.config.seer;
+    const near = this.around(seer, radius, count);
+    if (near.length === 0) return;
+    this.events.push({ type: 'shock', player: player.index, id: seer.id, to: near.map((t) => ({ id: t.id, ...spot(t) })) });
+    for (const t of near) this.damage(player, t, damage);
+  }
+
+  /** 附近最近的幾隻怪，不含自己 */
+  private around(target: Target, radius: number, count: number): Target[] {
+    return within(this.targets, target, radius, this.config.street.depthScale).filter((t) => t !== target).slice(0, count);
   }
 
   private chainFrom(target: Target): Target[] {
     const { radius, count } = this.config.chain;
-    const near = within(this.targets, target, radius, this.config.street.depthScale).filter((t) => t !== target).slice(0, count);
-    const spot = ({ x, y, dist }: Target) => ({ x, y, dist });
+    const near = this.around(target, radius, count);
     if (near.length) this.events.push({ type: 'chain', from: spot(target), to: near.map(spot) });
     return near;
   }
 
   private damage(player: Player, target: Target, amount: number, byRocket = false): void {
+    // 隊友引爆的炸彈也不能搶走算命仙
+    if (player.ally && target.stay !== undefined) return;
     target.hp -= amount;
     if (!player.ally) target.claimed = this.time;
     this.events.push({ type: 'hit', player: player.index, id: target.id, damage: amount });
@@ -418,11 +526,15 @@ export class Game {
     player.ledger.add('tickets', kind, tickets);
     this.events.push({ type: 'kill', player: player.index, id, kind, tickets, x, y, dist });
     if (!player.ally || this.fighting) this.jackpot.grow();
+    if (target.stay !== undefined) {
+      this.events.push({ type: 'boss', stage: 'broken' });
+      this.lightLamp(this.humans[0]!);
+    }
     if (burst) this.blasts.push({ player, byRocket, x, y, dist, left: this.config.explosion.delay });
     if (player.ally) return;
     if (!byRocket) player.launcher.add(tickets);
     if (!player.mission.count(kind)) return;
-    const bonus = this.config.mission.tickets;
+    const bonus = player.mission.reward;
     player.ledger.add('tickets', 'mission', bonus);
     this.events.push({ type: 'mission', player: player.index, tickets: bonus });
     this.lightLamp(player);
