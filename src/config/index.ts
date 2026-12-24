@@ -1,8 +1,9 @@
 /** 所有遊戲數值。調整平衡只改這裡，改完跑 `npm run balance`。 */
 
-export type MonsterKind = 'office' | 'rider' | 'gas';
+export type MonsterKind = 'office' | 'rider' | 'gas' | 'fat';
 export type TargetKind = MonsterKind | 'crate' | 'airdrop';
-export type WeaponKind = 'pistol' | 'gatling';
+export type SpecialWeapon = 'gatling' | 'shotgun' | 'lightning';
+export type WeaponKind = 'pistol' | SpecialWeapon;
 
 interface Body {
   hp: number;
@@ -24,17 +25,18 @@ export interface WeaponSpec {
 }
 
 export const CONFIG = {
-  coins: 12,
+  coins: 10,
   shotsPerCoin: 20,
   /** 子彈剩這麼多以下時，投幣鈕閃爍 */
   lowAmmo: 5,
 
-  street: { far: 3.6, near: 0.9, halfWidth: 430 },
+  /** depthScale：深度 1 相當於多少橫向單位，計算爆炸和閃電的範圍時使用 */
+  street: { far: 3.6, near: 0.9, halfWidth: 430, depthScale: 700 },
 
   spawn: {
     every: 0.33,
     cap: 24,
-    weights: { office: 60, rider: 20, gas: 10, crate: 12 } as Record<MonsterKind | 'crate', number>,
+    weights: { office: 60, rider: 20, gas: 10, fat: 4, crate: 12 } as Record<MonsterKind | 'crate', number>,
   },
 
   /** 一部分的怪從兩側攤位間鑽出來，街道中段才熱鬧。speed 是每秒橫移距離 */
@@ -46,6 +48,7 @@ export const CONFIG = {
     office: { hp: 2, tickets: 1, cross: 13, w: 130, h: 268 },
     rider: { hp: 1, tickets: 1, cross: 7, w: 140, h: 266 },
     gas: { hp: 8, tickets: 4, cross: 13, w: 150, h: 282 },
+    fat: { hp: 16, tickets: 8, cross: 16, w: 200, h: 300 },
   } as Record<MonsterKind, MonsterSpec>,
 
   crate: { hp: 2, w: 124, h: 104, cross: 14, ammo: 5, gunChance: 0.05 },
@@ -54,12 +57,27 @@ export const CONFIG = {
   weapons: {
     pistol: { rate: 5, bullets: [0], damage: 1 },
     gatling: { rate: 6, bullets: [-34, 0, 34], damage: 1 },
+    shotgun: { rate: 2.5, bullets: [-75, -45, -15, 0, 15, 45, 75], damage: 1 },
+    lightning: { rate: 3, bullets: [0], damage: 2 },
   } as Record<WeaponKind, WeaponSpec>,
-  gatlingSeconds: 8,
-  gatlingAmmo: 20,
+  /** 強力武器的持續秒數與附贈子彈 */
+  special: { seconds: 8, ammo: { gatling: 15, shotgun: 10, lightning: 10 } as Record<SpecialWeapon, number> },
+  /** 閃電槍打中怪之後，再電到附近幾隻 */
+  chain: { radius: 380, count: 4, damage: 1 },
 
-  /** depthScale：深度 1 相當於多少橫向單位 */
-  explosion: { damage: 4, radius: 320, depthScale: 700, delay: 0.15 },
+  explosion: { damage: 4, radius: 320, delay: 0.15 },
+
+  /** 狂熱導彈：need 是充滿所需彩票，guard 是剛切換時放開不算的秒數 */
+  rocket: { need: 50, aimSeconds: 5, guard: 0.5, flight: 0.9, radius: 450, damage: 16 },
+
+  /** 珍奶魔王。every 是射擊秒數，停火超過 idleAfter 秒就不累積；holdRate 是按住不放時每秒算幾下 */
+  boss: {
+    every: 45, idleAfter: 1, enterSeconds: 1.5, tapSeconds: 5, restSeconds: 0.5,
+    hitsPerTicket: 2, maxTickets: 15, breakHits: 30, breakBonus: 5, holdRate: 3,
+  },
+
+  /** 收集任務：每題兩種怪，pause 是完成後隔多久換題 */
+  mission: { tickets: 10, pause: 2, need: { office: 12, rider: 6, gas: 3, fat: 1 } as Record<MonsterKind, number> },
 
   /** 準星的容許誤差 */
   aimRadius: 12,

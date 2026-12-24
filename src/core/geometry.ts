@@ -1,4 +1,7 @@
-import type { Target } from './types';
+import type { GameConfig, MonsterKind, TargetKind } from '../config';
+import type { Spot, Target } from './types';
+
+export const isMonster = (kind: TargetKind): kind is MonsterKind => kind !== 'crate' && kind !== 'airdrop';
 
 /** 鏡頭離地高度（街道座標） */
 export const CAMERA_HEIGHT = 470;
@@ -7,6 +10,15 @@ export const CAMERA_HEIGHT = 470;
 export function project(x: number, dist: number, y: number): { u: number; v: number; s: number } {
   const s = 1 / dist;
   return { u: x * s, v: (CAMERA_HEIGHT - y) * s, s };
+}
+
+/** 怪物腰部的離地高度，玩家通常瞄這裡 */
+export const WAIST = 135;
+
+/** 準星位置 → 導彈落在街道上的哪一點，限制在街道範圍內。 */
+export function landing(u: number, v: number, street: GameConfig['street']): Spot {
+  const dist = v > 0 ? Math.min(street.far, Math.max(street.near, (CAMERA_HEIGHT - WAIST) / v)) : street.far;
+  return { x: Math.max(-street.halfWidth, Math.min(street.halfWidth, u * dist)), y: 0, dist };
 }
 
 type Box = Pick<Target, 'x' | 'y' | 'dist' | 'w' | 'h'>;
@@ -25,4 +37,10 @@ export function pickTarget(targets: readonly Target[], u: number, v: number, rad
     if (u >= r.left - radius && u <= r.right + radius && v >= r.top - radius && v <= r.bottom + radius) best = t;
   }
   return best;
+}
+
+/** 範圍內的怪物，由近到遠。箱子和空投不算。 */
+export function within(targets: readonly Target[], at: Pick<Spot, 'x' | 'dist'>, radius: number, depthScale: number): Target[] {
+  const gap = (t: Target) => Math.hypot(t.x - at.x, (t.dist - at.dist) * depthScale);
+  return targets.filter((t) => isMonster(t.kind) && gap(t) <= radius).sort((a, b) => gap(a) - gap(b));
 }

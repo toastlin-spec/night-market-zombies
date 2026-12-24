@@ -7,11 +7,15 @@ export type PointerLike = Pick<
 export const TOUCH_LIFT = 80;
 const EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture'] as const;
 
-/** 把滑鼠和觸控整理成「準星位置、是否扣板機、投幣」。 */
+/** 把滑鼠、觸控和按鍵整理成「準星位置、是否扣板機、放開、點擊、投幣」。 */
 export class Controls {
   x = 0;
   y = 0;
   trigger = false;
+  /** 空白鍵是否按著，打魔王用 */
+  key = false;
+  private released = false;
+  private taps = 0;
   private finger: number | undefined;
   private coins = 0;
 
@@ -39,6 +43,9 @@ export class Controls {
     this.trigger = false;
     this.finger = undefined;
     this.coins = 0;
+    this.key = false;
+    this.released = false;
+    this.taps = 0;
   }
 
   pressCoin(): void {
@@ -51,13 +58,34 @@ export class Controls {
     return true;
   }
 
+  /** 是否正常放開過板機，取用後歸零。被系統中斷的不算，導彈才不會誤射。 */
+  takeReleased(): boolean {
+    const { released } = this;
+    this.released = false;
+    return released;
+  }
+
+  takeTaps(): number {
+    const { taps } = this;
+    this.taps = 0;
+    return taps;
+  }
+
+  tapKey(down: boolean): void {
+    if (down && !this.key) this.taps++;
+    this.key = down;
+  }
+
   private handleMouse(e: PointerLike): void {
     if (e.type === 'pointerdown' || e.type === 'pointermove') this.moveTo(e.clientX, e.clientY);
-    if (e.type === 'pointerdown' && e.button === 0) this.trigger = true;
-    else if (e.type !== 'pointermove' && e.type !== 'pointerdown') this.trigger = false;
+    if (e.type === 'pointerdown' && e.button === 0) {
+      this.trigger = true;
+      this.taps++;
+    } else if (e.type !== 'pointermove' && e.type !== 'pointerdown') this.letGo(e);
   }
 
   private handleTouch(e: PointerLike): void {
+    if (e.type === 'pointerdown') this.taps++;
     if (e.type === 'pointerdown' && this.finger === undefined) {
       this.finger = e.pointerId;
       this.trigger = true;
@@ -67,8 +95,13 @@ export class Controls {
       this.moveTo(e.clientX, e.clientY - TOUCH_LIFT);
     } else {
       this.finger = undefined;
-      this.trigger = false;
+      this.letGo(e);
     }
+  }
+
+  private letGo(e: PointerLike): void {
+    if (e.type === 'pointerup' && this.trigger) this.released = true;
+    this.trigger = false;
   }
 
   private moveTo(x: number, y: number): void {

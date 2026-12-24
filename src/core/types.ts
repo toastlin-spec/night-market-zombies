@@ -1,4 +1,4 @@
-import type { MonsterKind, TargetKind, WeaponKind } from '../config';
+import type { MonsterKind, SpecialWeapon, TargetKind, WeaponKind } from '../config';
 
 export interface Target {
   readonly id: number;
@@ -26,11 +26,16 @@ export interface PlayerInput {
   trigger: boolean;
   /** 這一格是否按下投幣 */
   coin: boolean;
+  /** 這一格是否正常放開板機；被系統中斷的不算 */
+  released?: boolean;
+  /** 這一格點了幾下，打魔王用 */
+  taps?: number;
 }
 
-export type CrateReward = 'ammo' | 'gatling';
+export type CrateReward = 'ammo' | SpecialWeapon;
 
-interface Spot {
+/** 街道上的一點 */
+export interface Spot {
   x: number;
   y: number;
   dist: number;
@@ -41,10 +46,17 @@ export type GameEvent =
   | { type: 'shot'; player: number; weapon: WeaponKind; bullets: { u: number; v: number; hit?: number }[] }
   | { type: 'empty'; player: number }
   | { type: 'hit'; id: number; damage: number }
+  | { type: 'chain'; from: Spot; to: Spot[] }
   | ({ type: 'kill'; player: number; id: number; kind: MonsterKind; tickets: number } & Spot)
   | ({ type: 'explode' } & Spot)
   | ({ type: 'open'; player: number; id: number; kind: 'crate' | 'airdrop'; reward: CrateReward; ammo: number } & Spot)
   | { type: 'weapon'; player: number; weapon: WeaponKind }
   | { type: 'coin'; player: number }
   | { type: 'escape'; id: number }
+  | { type: 'aim'; player: number }
+  | ({ type: 'launch'; player: number } & Spot)
+  | ({ type: 'impact'; player: number } & Spot)
+  | { type: 'boss'; stage: 'enter' | 'tap' | 'broken' | 'gone' }
+  | { type: 'bossHit'; player: number; hits: number; tickets: number }
+  | { type: 'mission'; player: number; tickets: number }
   | { type: 'over' };
