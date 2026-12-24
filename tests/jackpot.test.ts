@@ -30,9 +30,15 @@ describe('獎池', () => {
     run(g, 1, () => at(g.targets[0] ?? g.spawn('rider', { x: 0, dist: 2 })));
     expect(g.jackpot.pot).toBe(300);
     const h = new Game({ seed: 1, allies: 3 });
-    const n = of(run(h, 20, idle), 'kill').length;
-    expect(n).toBeGreaterThan(5);
-    expect(h.jackpot.pot).toBe(100 + n);
+    const kills2 = of(run(h, 3.9, fire), 'kill');
+    expect(kills2.some((e) => e.player > 0)).toBe(true);
+    expect(h.jackpot.pot).toBe(100 + kills2.length);
+  });
+
+  it('你停火時，隊友打倒的怪不會讓獎池變多', () => {
+    const g = new Game({ seed: 1, allies: 3 });
+    expect(of(run(g, 30, idle), 'kill').length).toBeGreaterThan(10);
+    expect(g.jackpot.pot).toBe(100);
   });
 });
 

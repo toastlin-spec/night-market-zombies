@@ -91,7 +91,7 @@ export const CONFIG = {
     start: 100, max: 300, lamps: 3, rocketKills: 6,
     pause: 1, enterSeconds: 1.5, seconds: 10, restSeconds: 0.5, rate: 4,
     perRow: 8, spacing: 74,
-    rows: [{ y: 190, r: 33, sway: 0 }, { y: 84, r: 27, sway: 0 }, { y: -12, r: 20, sway: 28 }],
+    rows: [{ y: 204, r: 33, sway: 0 }, { y: 98, r: 27, sway: 0 }, { y: 2, r: 20, sway: 28 }],
   },
 
   /** 準星的容許誤差 */

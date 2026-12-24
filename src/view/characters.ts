@@ -17,6 +17,15 @@ export const SKINS: Record<TargetKind, string[]> = {
   airdrop: ['#c98544'],
 };
 
+/** 隊友頭像：藍帽小弟、綠頭巾老闆、紅捲髮阿姨 */
+const ALLY_HEADS = [
+  `<path d="M8 26a20 19 0 0 1 40 0Z" fill="#5aa9ff" ${LINE4}/><path d="M26 26h30" ${LINE4}/>`,
+  `<path d="M8 25a20 19 0 0 1 40 0q-20-7-40 0Z" fill="#7ddf64" ${LINE4}/><path d="M48 24l9-5-1 11Z" fill="#7ddf64" ${LINE4}/>`,
+  `<path d="M8 32q-8-9 1-14 0-11 11-9 8-8 16 0 12-2 11 9 9 5 1 14-4-10-20-10T8 32Z" fill="#ff7486" ${LINE4}/>`,
+];
+export const allyIcon = (i: number): string =>
+  `<svg viewBox="0 0 60 56" aria-hidden="true"><circle cx="28" cy="32" r="20" fill="#ffd9b0" ${LINE4}/><circle cx="21" cy="34" r="3" fill="${INK}"/><circle cx="35" cy="34" r="3" fill="${INK}"/><path d="M21 42q7 6 14 0" fill="none" ${LINE4}/>${ALLY_HEADS[i]}</svg>`;
+
 export const WALK_FRAMES = 4;
 
 interface Pose {

@@ -58,15 +58,16 @@ class App {
     start.textContent = '開始';
   }
 
-  /** 選單背後的街道：只有殭屍走動，沒有玩家。 */
+  /** 選單背後的街道：只有殭屍走動，沒人開槍，也就不會有補給。 */
   private backdrop(): Game {
-    return new Game({ seed: Date.now(), config: { ...CONFIG, airdrop: { ...CONFIG.airdrop, every: Infinity } } });
+    return new Game({ seed: Date.now() });
   }
 
   private start(): void {
     this.sound.unlock();
     this.scene.clear();
-    this.game = new Game({ seed: Date.now() });
+    this.game = new Game({ seed: Date.now(), allies: CONFIG.ally.seats.length });
+    this.hud.reset();
     this.game.drainEvents();
     this.lag = 0;
     this.hasFired = false;
@@ -116,7 +117,7 @@ class App {
     $('title').hidden = mode !== 'title';
     $('paused').hidden = mode !== 'paused';
     $('result').hidden = mode !== 'result';
-    if (playing) this.placeTicketGoal();
+    if (playing) this.placeGoals();
     else $(mode === 'paused' ? 'resume' : mode === 'result' ? 'again' : 'start').focus({ preventScroll: true });
   }
 
@@ -152,6 +153,8 @@ class App {
     const { sound } = this;
     let over = false;
     for (const e of events) {
+      // 隊友的動作不出聲、不計入結算，才聽得清楚自己的
+      if ('player' in e && e.player > 0) continue;
       switch (e.type) {
         case 'shot': this.hasFired = true; sound.play(e.weapon); break;
         case 'empty': sound.play('empty'); break;
@@ -172,6 +175,9 @@ class App {
             (document.activeElement as HTMLElement | null)?.blur();
           } else if (e.stage === 'broken') sound.play('broken');
           break;
+        case 'lamp': sound.play('lamp'); this.hud.lit(this.game.time); break;
+        case 'pop': sound.play('pop'); break;
+        case 'jackpot': if (e.stage !== 'shoot') sound.play(({ enter: 'stall', won: 'jackpot', gone: 'gone' } as const)[e.stage]); break;
         case 'coin': sound.play('coin'); break;
         case 'over': over = true; break;
       }
@@ -215,19 +221,30 @@ class App {
     // 街道比畫面四周各多 16 像素，震動時才不會露底
     const css = layoutFor(w, h);
     $('street').setAttribute('viewBox', streetViewBox({ ...css, width: w + 32, height: h + 32, cx: css.cx + 16, cy: css.cy + 16 }));
-    this.placeTicketGoal();
+    this.placeGoals();
   }
 
-  private placeTicketGoal(): void {
+  /** 計分板元件在畫布上的位置：彩票飛往哪裡、隊友坐在哪裡 */
+  private placeGoals(): void {
+    const { scene } = this;
+    const at = (x: number, y: number) => ({ x: x * scene.density, y: y * scene.density });
     const box = $('tickets').getBoundingClientRect();
-    if (box.width) this.scene.ticketGoal = { x: (box.right - 32) * this.scene.density, y: (box.top + box.height / 2) * this.scene.density };
+    if (!box.width) return;
+    scene.ticketGoal = at(box.right - 32, box.top + box.height / 2);
+    scene.seats = [...document.querySelectorAll('#seats li')].map((li, i) => {
+      const seat = li.getBoundingClientRect();
+      const [x, y] = [seat.left + seat.width / 2, seat.top + seat.height / 2];
+      // 小螢幕的座位只剩頭像，放在上方；子彈改從畫面下緣射出
+      const turret = seat.top > innerHeight / 2;
+      return { ...(turret ? at(x, seat.top + 4) : at(innerWidth * [0.08, 0.26, 0.92][i]!, innerHeight)), turret, goal: at(x, y) };
+    });
   }
 }
 
 async function boot(): Promise<void> {
   $('street').innerHTML = drawStreet();
   // 字型載不到就用系統字型，不讓玩家乾等
-  const font = document.fonts.load(FONT.replace('%', '40'), '+123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成！').catch(() => undefined);
+  const font = document.fonts.load(FONT.replace('%', '40'), '+0123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成射氣球收攤大獎！').catch(() => undefined);
   await Promise.race([font, new Promise((done) => setTimeout(done, 2500))]);
   const scene = new StreetScene(await createArt());
   scene.onReady = () => {

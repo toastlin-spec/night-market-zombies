@@ -49,8 +49,8 @@ async function desktop() {
   await page.mouse.move(640, 400);
   await wait(300);
   await page.screenshot({ path: `${out}/d2-start.png` });
-  // 快轉到第一次空投之前，節省時間
-  await page.evaluate(() => { for (let i = 0; i < 60 * 23; i++) window.app.game.step([]); });
+  // 空投要開槍一陣子才會來，先讓它快到期，節省時間
+  await page.evaluate(() => { window.app.game.airdropIn = 2; });
   await page.mouse.down();
   let guns = 0, was = 'pistol', shot = 0, n = 0;
   const begin = Date.now();
@@ -67,8 +67,10 @@ async function desktop() {
   const s = await state(page);
   check('電腦：打得到怪並賺到彩票', s.tickets > 20, JSON.stringify(s));
   const objects = await page.evaluate(() => window.app.scene.children.length);
-  check('電腦：畫面物件有重複利用', objects < 350, `${objects} 個`);
+  check('電腦：畫面物件有重複利用', objects < 400, `${objects} 個`);
   check('電腦：空投給了強力武器', guns >= 1, `${guns} 次`);
+  const mates = await page.$$eval('#seats b', (els) => els.map((el) => Number(el.textContent)));
+  check('電腦：三個隊友都有賺到彩票', mates.length === 3 && mates.every((n) => n > 0), mates.join('、'));
 
   await page.keyboard.press('KeyP');
   await page.mouse.up();
@@ -111,7 +113,7 @@ async function desktop() {
   await page.keyboard.press('Enter');
   await wait(200);
   const again = await state(page);
-  check('再玩一局：重新開始', again.mode === 'playing' && again.tickets === 0 && again.coins === 9 && again.ammo === 20, JSON.stringify(again));
+  check('再玩一局：重新開始', again.mode === 'playing' && again.tickets === 0 && again.coins === 7 && again.ammo === 20, JSON.stringify(again));
   check('電腦：沒有錯誤訊息', page.problems.length === 0, page.problems.join(' / '));
 }
 
@@ -175,15 +177,62 @@ async function phone(name, device) {
   await wait(150);
   const after = await special(page);
   check(`${name}：兩指輪流點魔王都算`, after.hits - before.hits >= 6, `${after.hits - before.hits} 下`);
+  await until(page, () => window.app.game.boss.stage === 'away');
+  await challenge(page, name, async (x, y) => {
+    // 手指在準星下方 80 像素；底排也要碰得到
+    finger = { x, y: y + 80, id: 1 };
+    if (finger.y >= height) check(`${name}：手指碰得到每一排氣球`, false, `${finger.y}`);
+    await touch('touchMove', [finger]);
+  }, () => touch('touchStart', [finger]), () => touch('touchEnd', []));
+  await page.screenshot({ path: `${out}/${name}4-after.png` });
+  check(`${name}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join(' / '));
+}
+
+/** 計分元件是否互相遮住 */
+async function overlap(page, name) {
   const clash = await page.evaluate(() => {
-    const box = (id) => document.getElementById(id).getBoundingClientRect();
-    const seen = (id) => getComputedStyle(document.getElementById(id)).visibility === 'visible';
+    const find = (id) => document.querySelector(id);
+    const box = (id) => find(id).getBoundingClientRect();
+    const seen = (id) => box(id).width > 0 && getComputedStyle(find(id)).visibility === 'visible';
     const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    const ids = ['mission', 'best', 'tools', 'boss', 'coin', 'panel'].filter(seen);
+    const ids = ['#mission', '#best', '#tools', '#special', '#jackpot', '#coin', '#panel', '#hint', ...[1, 2, 3].map((n) => `#seats li:nth-child(${n})`)].filter(seen);
     return ids.flatMap((a, i) => ids.slice(i + 1).filter((b) => hit(box(a), box(b))).map((b) => `${a}/${b}`));
   });
   check(`${name}：計分元件互不重疊`, clash.length === 0, clash.join(' '));
-  check(`${name}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join(' / '));
+}
+
+/** 用真的滑鼠或手指射氣球：一排一排掃過去 */
+async function challenge(page, name, move, press, letGo) {
+  const read = () => page.evaluate(() => {
+    const { jackpot: j, players: [p], targets } = window.app.game;
+    return { stage: j.stage, popped: j.popped, pot: j.pot, left: j.left, lamps: j.lamps, ammo: p.ledger.ammo, tickets: p.ledger.tickets, first: targets[0]?.dist, mates: window.app.game.players.slice(1).map((m) => m.ledger.tickets).join() };
+  });
+  await page.evaluate(() => { const g = window.app.game; g.players[0].launcher.charge = 0; g.boss.clock = 0; g.jackpot.lamps = 2; window.app.hud.lit(g.time); });
+  await wait(200);
+  await overlap(page, `${name}（點燈時）`);
+  await page.evaluate(() => { window.app.game.jackpot.lamps = 3; });
+  await until(page, () => window.app.game.jackpot.stage === 'shoot');
+  await overlap(page, `${name}（挑戰時）`);
+  const a = await read();
+  let held = false;
+  while (true) {
+    const next = await page.evaluate(() => {
+      const { game: { jackpot: j }, scene: { layout: l, density } } = window.app;
+      const b = j.stage === 'shoot' && j.balloons.find((x) => !x.popped);
+      if (!b) return null;
+      const { u, v } = j.spot(b);
+      return { x: (l.cx + u * l.k) / density, y: (l.cy + v * l.k) / density };
+    });
+    if (!next) break;
+    if (held) await move(next.x, next.y);
+    else { await move(next.x, next.y).catch(() => undefined); await press(); held = true; await move(next.x, next.y); }
+    await wait(40);
+  }
+  await letGo();
+  const b = await read();
+  check(`${name}：射氣球不耗子彈、街道停住、隊友停手`, b.ammo === a.ammo && Math.abs(b.first - a.first) < 0.2 && b.popped >= 15, `破 ${b.popped} 顆`);
+  const won = b.popped === 24;
+  check(`${name}：彩票和獎池正確`, b.lamps === 0 && b.tickets - a.tickets >= b.popped + (won ? a.pot : 0) && (won ? b.pot < 110 : b.pot >= a.pot), won ? `全破，拿到 ${a.pot} 張` : `沒全破，獎池 ${b.pot}`);
 }
 
 /** 直接擺出導彈和魔王的狀況，用真的滑鼠與鍵盤操作 */
@@ -236,6 +285,18 @@ async function specials() {
   const g = await special(page);
   await wait(400);
   check('魔王：結束後不會快轉', g.first - (await special(page)).first < 0.35);
+
+  await page.evaluate(() => { window.app.game.jackpot.lamps = 3; });
+  await until(page, () => window.app.game.jackpot.stage === 'enter');
+  await page.keyboard.press('KeyP');
+  const h = await page.evaluate(() => window.app.game.jackpot.left);
+  await wait(500);
+  check('大獎：暫停時倒數也停住', (await page.evaluate(() => window.app.game.jackpot.left)) === h);
+  await page.click('#resume');
+  await until(page, () => window.app.game.jackpot.stage === 'shoot');
+  await page.evaluate(() => { window.app.game.jackpot.left = 0.1; });
+  await until(page, () => window.app.game.jackpot.stage === 'away');
+  await challenge(page, '電腦', (x, y) => page.mouse.move(x, y), () => page.mouse.down(), () => page.mouse.up());
   check('導彈與魔王：沒有錯誤訊息', page.problems.length === 0, page.problems.join(' / '));
 }
 

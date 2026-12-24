@@ -5,6 +5,13 @@ import { CHARACTER_DEFS, drawBoss, drawCharacter, drawRocket, framesOf, INK, SKI
 export const ART = { size: 512, scale: 1.38, footY: 470 };
 /** 魔王貼圖：原點在杯底中央 */
 export const BOSS_ART = { size: 1024, scale: 1.6, footY: 960 };
+/** 射氣球攤：top 是頂端在準星平面上的高度 */
+export const STALL_ART = { width: 632, height: 372, top: -98, scale: 1.6 };
+/** 氣球貼圖：半徑，以及圓心在貼圖中的高度比例 */
+export const BALLOON_ART = { radius: 48, center: 0.44 };
+export const BALLOON_COLORS = ['#ff4d6d', '#ffc53d', '#27c4c0', '#a45cff', '#ff8f5a'];
+/** 三個隊友的座位顏色 */
+export const SEAT_COLORS = ['#5aa9ff', '#7ddf64', '#ff7486'];
 export const FONT = `900 %px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif`;
 
 export type Art = Map<string, HTMLCanvasElement>;
@@ -31,7 +38,7 @@ async function rasterize(body: string, { size, scale, footY } = ART): Promise<HT
   return canvas(size, size, (g) => g.drawImage(img, 0, 0, size, size));
 }
 
-function label(text: string, size: number, fill: string): HTMLCanvasElement {
+export function label(text: string, size: number, fill: string): HTMLCanvasElement {
   const font = FONT.replace('%', String(size));
   const stroke = size * 0.2;
   const measure = canvas(1, 1, () => undefined).getContext('2d')!;
@@ -92,15 +99,16 @@ const ticket = () =>
     g.fill();
   });
 
+interface TurretSpec { barrels: [x: number, y: number, w: number, h: number, fill: string][]; half: number; body: string }
 /** 砲台：槍口朝上，轉軸在 (128, 200) */
-const TURRETS: Record<WeaponKind | 'rocket', { barrels: [x: number, y: number, w: number, h: number, fill: string][]; half: number; body: string }> = {
+const TURRETS: Record<WeaponKind | 'rocket', TurretSpec> = {
   pistol: { barrels: [[100, 26, 56, 130, '#27c4c0'], [92, 18, 72, 30, '#7ff0e4']], half: 66, body: '#1f8f9c' },
   gatling: { barrels: [[44, 38, 40, 120, '#ffb52e'], [172, 38, 40, 120, '#ffb52e'], [106, 16, 44, 142, '#ffd95a']], half: 102, body: '#ff5a3c' },
   shotgun: { barrels: [[66, 34, 58, 124, '#ff8f5a'], [132, 34, 58, 124, '#ff8f5a'], [56, 22, 144, 34, '#ffd0a8']], half: 92, body: '#b5432f' },
   lightning: { barrels: [[108, 40, 40, 118, '#e9dcff'], [80, 60, 96, 20, '#a45cff'], [80, 94, 96, 20, '#a45cff']], half: 74, body: '#6a35c9' },
   rocket: { barrels: [[74, 52, 108, 110, '#ff5a3c'], [62, 40, 132, 30, '#ffb52e']], half: 88, body: '#8a2740' },
 };
-const turret = ({ barrels, half, body }: (typeof TURRETS)[WeaponKind], orb: boolean) =>
+const turret = ({ barrels, half, body }: TurretSpec, orb = false) =>
   canvas(256, 256, (g) => {
     g.lineWidth = 10;
     g.lineJoin = 'round';
@@ -143,6 +151,72 @@ const turretBase = (rocket: HTMLCanvasElement) =>
     disc(94, '#fff8e0');
     disc(82, INK);
     g.drawImage(rocket, 60, 60, 104, 104);
+  });
+
+/** 木板牆、遮雨棚和兩側柱子；內容以街道準星平面的單位繪製 */
+const stall = ({ width, height, scale } = STALL_ART) =>
+  canvas(width * scale, height * scale, (g) => {
+    g.scale(scale, scale);
+    g.lineJoin = 'round';
+    g.strokeStyle = INK;
+    g.lineWidth = 6;
+    const box = (x: number, y: number, w: number, h: number, fill: string, r = 6) => {
+      g.beginPath();
+      g.roundRect(x, y, w, h, r);
+      g.fillStyle = fill;
+      g.fill();
+      g.stroke();
+    };
+    box(14, 40, width - 28, height - 48, '#4a2f7a');
+    g.lineWidth = 3;
+    g.strokeStyle = '#3a2363';
+    for (let y = 92; y < height - 20; y += 44) {
+      g.beginPath();
+      g.moveTo(20, y);
+      g.lineTo(width - 20, y);
+      g.stroke();
+    }
+    g.strokeStyle = INK;
+    g.lineWidth = 6;
+    box(4, 30, 20, height - 34, '#ffb52e');
+    box(width - 24, 30, 20, height - 34, '#ffb52e');
+    const stripes = 12;
+    const w = width / stripes - 0.5;
+    for (let i = 0; i < stripes; i++) {
+      g.beginPath();
+      g.moveTo(3 + i * w, 4);
+      g.lineTo(3 + (i + 1) * w, 4);
+      g.lineTo(3 + (i + 1) * w, 44);
+      g.arc(3 + (i + 0.5) * w, 44, w / 2, 0, Math.PI);
+      g.closePath();
+      g.fillStyle = i % 2 ? '#fff8e0' : '#ff4d6d';
+      g.fill();
+      g.stroke();
+    }
+  });
+
+const balloon = (fill: string) =>
+  canvas(128, 144, (g) => {
+    const [x, y, r] = [64, 144 * BALLOON_ART.center, BALLOON_ART.radius];
+    g.lineWidth = 7;
+    g.lineJoin = 'round';
+    g.strokeStyle = INK;
+    g.fillStyle = fill;
+    g.beginPath();
+    g.moveTo(x, y + r);
+    g.lineTo(x + 11, y + r + 15);
+    g.lineTo(x - 11, y + r + 15);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.beginPath();
+    g.ellipse(x, y, r * 0.95, r * 1.04, 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.beginPath();
+    g.ellipse(x - 17, y - 20, 9, 15, 0.6, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255,255,255,.75)';
+    g.fill();
   });
 
 /** 所有貼圖在進入遊戲前一次畫好。 */
@@ -203,6 +277,9 @@ export async function createArt(): Promise<Art> {
   }));
   art.set('ticket', ticket());
   for (const [name, spec] of Object.entries(TURRETS)) art.set(`turret-${name}`, turret(spec, name === 'lightning'));
+  SEAT_COLORS.forEach((color, i) => art.set(`turret-ally-${i}`, turret({ barrels: [[102, 40, 52, 120, color], [94, 30, 68, 28, '#fff8e0']], half: 66, body: color })));
+  art.set('stall', stall());
+  BALLOON_COLORS.forEach((color, i) => art.set(`balloon-${i}`, balloon(color)));
   art.set('base', turretBase(art.get('rocket')!));
   art.set('pearl', canvas(64, 64, (g) => {
     g.beginPath();
@@ -227,6 +304,8 @@ export async function createArt(): Promise<Art> {
   art.set('pop-rocket', label('狂熱導彈！', 104, '#ff7a5c'));
   art.set('pop-broken', label('擊破！', 128, '#ffd93b'));
   art.set('pop-mission', label('任務完成 +10', 88, '#9dff8a'));
+  art.set('pop-stall', label('射氣球！', 104, '#ffd93b'));
+  art.set('pop-gone', label('收攤！', 96, '#cdbdf0'));
   art.set('pop-chain', label('連環爆！', 88, '#ff8f5a'));
   return art;
 }

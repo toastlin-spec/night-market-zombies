@@ -31,12 +31,29 @@ body {
 #mission-items svg { height: 42px; }
 #mission-items .full { color: #9dff8a; }
 
-#boss { position: absolute; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(420px, 40vw); text-align: center; text-shadow: 0 0 6px var(--ink), 0 3px 0 var(--ink); }
-#boss-title { display: block; font-size: clamp(26px, 4vw, 44px); line-height: 1.2; color: var(--yellow); animation: call-text .4s infinite; }
-#boss .meter { height: 22px; margin: 6px 0 2px; background: var(--ink); border: 3px solid var(--cream); border-radius: 12px; overflow: hidden; }
-#boss .meter i { display: block; height: 100%; background: linear-gradient(90deg, #ffb52e, #ff4d6d); transform: scaleX(0); transform-origin: left; transition: transform .08s; }
-#boss p { display: flex; justify-content: space-between; font-size: 19px; font-variant-numeric: tabular-nums; }
+#special { position: absolute; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(420px, 40vw); text-align: center; text-shadow: 0 0 6px var(--ink), 0 3px 0 var(--ink); }
+#special-title { display: block; font-size: clamp(26px, 4vw, 44px); line-height: 1.2; color: var(--yellow); animation: call-text .4s infinite; }
+#special .meter { height: 22px; margin: 6px 0 2px; background: var(--ink); border: 3px solid var(--cream); border-radius: 12px; overflow: hidden; }
+#special .meter i { display: block; height: 100%; background: linear-gradient(90deg, #ffb52e, #ff4d6d); transform: scaleX(0); transform-origin: left; transition: transform .08s; }
+#special p { display: flex; justify-content: space-between; font-size: 19px; font-variant-numeric: tabular-nums; }
 @keyframes call-text { 50% { transform: scale(1.07); } }
+
+#jackpot { position: absolute; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 14px; font-size: 19px; white-space: nowrap; border-color: var(--yellow); }
+#jackpot b { font-size: 30px; line-height: 1; color: var(--yellow); min-width: 56px; }
+#lamps { display: flex; gap: 6px; }
+#lamps i { width: 20px; height: 24px; border-radius: 45%; background: #4a3f63; border-block: 4px solid #2a1850; }
+#lamps i.lit { background: radial-gradient(circle, #fff3b0, #ff5a3c 75%); border-color: #ffc53d; box-shadow: 0 0 12px #ff8f5a; animation: bump .35s; }
+#hud:has(#special:not([hidden])) #jackpot { visibility: hidden; }
+
+#seats { list-style: none; padding: 0; }
+#seats li { position: absolute; bottom: calc(12px + env(safe-area-inset-bottom)); width: 120px; height: 48px; padding: 0 10px 0 6px; display: grid; grid-template: auto auto / 34px 1fr; column-gap: 6px; align-content: center; text-align: right; line-height: 1.1; }
+#seats .face { grid-row: span 2; align-self: center; }
+#seats .face svg { display: block; width: 34px; }
+#seats small { font-size: 12px; white-space: nowrap; }
+#seats b { font-size: 20px; }
+#seats li:nth-child(1) { right: calc(50% + 356px); border-color: #5aa9ff; }
+#seats li:nth-child(2) { right: calc(50% + 226px); border-color: #7ddf64; }
+#seats li:nth-child(3) { left: calc(50% + 226px); border-color: #ff7486; }
 
 #tools { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); display: flex; gap: 10px; }
 #tools button { width: 46px; height: 46px; padding: 9px; background: var(--ink); border: 3px solid var(--cream); border-radius: 12px; color: var(--cream); }
@@ -95,11 +112,22 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 #result li svg { display: block; height: 76px; margin: 0 auto 2px; }
 #result li small { display: block; font-size: 14px; color: #cdbdf0; }
 
+/* 下方放不下座位時，隊友只留頭像和彩票，移到任務欄下方 */
+@media (max-width: 1000px) and (min-height: 481px), (max-width: 744px) {
+  #seats { position: absolute; left: calc(12px + env(safe-area-inset-left)); top: calc(112px + env(safe-area-inset-top)); display: flex; gap: 5px; }
+  #seats li { position: static; display: flex; align-items: center; gap: 3px; width: auto; height: 36px; padding: 0 6px 0 3px; border-width: 2px; }
+  #seats .face svg { width: 24px; } #seats small { display: none; } #seats b { font-size: 16px; min-width: 20px; }
+  #hud:has(#special:not([hidden])) #seats { visibility: hidden; }
+}
 @media (max-width: 720px) {
   #best { top: calc(66px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); height: 38px; line-height: 32px; font-size: 14px; }
   #best b { font-size: 18px; }
   #mission p { font-size: 14px; } #mission-items { gap: 8px; } #mission-items span { font-size: 17px; min-width: 62px; } #mission-items svg { height: 34px; }
-  #boss { top: calc(118px + env(safe-area-inset-top)); width: 84vw; }
+  #special { top: calc(90px + env(safe-area-inset-top)); width: 84vw; } #hud:has(#special:not([hidden])) #best { visibility: hidden; }
+  #special .meter { height: 28px; margin: 2px 0 0; } #special p { position: relative; margin: -26px 14px 0; font-size: 16px; line-height: 24px; }
+  #jackpot { left: auto; right: calc(12px + env(safe-area-inset-right)); top: calc(112px + env(safe-area-inset-top)); transform: none; height: 36px; padding: 0 9px; gap: 5px; font-size: 14px; border-width: 2px; }
+  #jackpot b { font-size: 20px; min-width: 36px; } #lamps { gap: 3px; } #lamps i { width: 14px; height: 18px; border-block-width: 3px; }
+  #hint { top: max(24%, 156px); }
   #panel { gap: 76px; bottom: calc(14px + env(safe-area-inset-bottom)); }
   #panel .plate { width: 116px; height: 50px; font-size: 26px; padding: 0 11px; gap: 7px; }
   #ammo svg { height: 26px; } #tickets svg { height: 20px; }
@@ -107,12 +135,21 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   #coin span { font-size: 23px; } #coin small { font-size: 15px; }
 }
 @media (max-height: 480px) {
+  #hint { top: 24%; }
   #mission { padding: 3px 10px 4px; } #mission p { font-size: 13px; } #mission-items span { font-size: 16px; min-width: 58px; } #mission-items svg { height: 28px; }
-  #boss { top: calc(6px + env(safe-area-inset-top)); width: 34vw; } #hud:has(#boss:not([hidden])) #best { visibility: hidden; } #boss .meter { height: 16px; margin: 2px 0 0; } #boss p { font-size: 15px; } #boss-title { font-size: 24px; }
+  #special { top: calc(6px + env(safe-area-inset-top)); width: 34vw; } #hud:has(#special:not([hidden])) #best { visibility: hidden; } #special .meter { height: 16px; margin: 2px 0 0; } #special p { margin: 0; font-size: 15px; line-height: 1.4; } #special-title { font-size: 24px; }
+  #jackpot { left: 50%; right: auto; top: calc(6px + env(safe-area-inset-top)); transform: translateX(-50%); height: 40px; padding: 0 10px; gap: 6px; font-size: 15px; }
+  #jackpot b { font-size: 22px; min-width: 40px; } #lamps { gap: 4px; } #lamps i { width: 15px; height: 19px; border-block-width: 3px; }
   #panel .plate { height: 44px; width: 128px; font-size: 24px; } #panel { gap: 76px; bottom: 8px; }
   #coin { width: 96px; height: 96px; } #coin span { font-size: 21px; } #coin small { font-size: 14px; }
   #title h1 { font-size: 64px; } #title p { margin: 20px 0 14px; font-size: 18px; } #title p br { display: none; } #title .keys { margin-top: 14px; }
   .go { font-size: 24px; padding: 8px 28px; }
   #result { padding: 12px 20px 18px; } .score b { font-size: 52px; } #result ul { margin: 8px 0 14px; } #result li svg { height: 44px; }
 }
-@media (prefers-reduced-motion: reduce) { #coin.call, #tickets.bump b, #boss-title, #mission.done { animation: none; } #coin.call { box-shadow: 0 0 0 8px var(--yellow); } }
+@media (max-height: 480px) and (min-width: 745px) {
+  #seats li { bottom: 8px; width: 84px; height: 44px; padding: 0 6px 0 3px; grid-template-columns: 26px 1fr; column-gap: 2px; border-width: 2px; }
+  #seats .face svg { width: 26px; } #seats small { font-size: 10px; letter-spacing: -.5px; } #seats b { font-size: 16px; }
+  #seats li:nth-child(1) { right: calc(50% + 262px); } #seats li:nth-child(2) { right: calc(50% + 172px); } #seats li:nth-child(3) { left: calc(50% + 172px); }
+}
+@media (max-height: 480px) and (max-width: 744px) { #seats { top: calc(74px + env(safe-area-inset-top)); flex-direction: column; } }
+@media (prefers-reduced-motion: reduce) { #lamps i.lit { animation: none; } #coin.call, #tickets.bump b, #special-title, #mission.done { animation: none; } #coin.call { box-shadow: 0 0 0 8px var(--yellow); } }

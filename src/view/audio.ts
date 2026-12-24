@@ -1,6 +1,6 @@
 /** 音效全部即時合成，不需要音檔。瀏覽器規定要在點擊後才能出聲，所以由 unlock 建立。 */
 export type SoundName =
-  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record';
+  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record';
 
 const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25, tap: 0.04 };
 
@@ -59,6 +59,11 @@ export class Sound {
       case 'tap': this.tone('square', 320, 640, 0.06, 0.13); this.hiss(0.05, 2400, 900, 0.2); break;
       case 'broken': this.hiss(0.6, 1500, 80, 0.8); [659, 784, 988, 1319].forEach((f, i) => this.tone('square', f, f, 0.16, 0.12, i * 0.08)); break;
       case 'mission': [784, 988, 1175, 1568].forEach((f, i) => this.tone('triangle', f, f, 0.16, 0.22, i * 0.08)); break;
+      case 'lamp': [523, 784, 1047].forEach((f, i) => this.tone('sine', f, f, 0.3, 0.24, i * 0.1)); break;
+      case 'stall': [523, 523, 659, 784, 659, 784, 1047].forEach((f, i) => this.tone('square', f, f, 0.12, 0.11, i * 0.12)); break;
+      case 'pop': this.hiss(0.06, 5200, 1400, 0.5); this.tone('sine', 900, 260, 0.06, 0.24); break;
+      case 'jackpot': [523, 659, 784, 1047, 1319, 1047, 1319, 1568, 2093].forEach((f, i) => { this.tone('square', f, f, 0.2, 0.1, i * 0.1); this.tone('triangle', f / 2, f / 2, 0.2, 0.2, i * 0.1); }); break;
+      case 'gone': [440, 392, 330].forEach((f, i) => this.tone('triangle', f, f, 0.2, 0.2, i * 0.13)); break;
       case 'empty': this.tone('square', 190, 150, 0.05, 0.1); break;
       case 'hit': this.tone('triangle', 240, 120, 0.06, 0.22); break;
       case 'kill': this.tone('sine', 520, 980, 0.09, 0.2); this.hiss(0.06, 1200, 400, 0.12); break;

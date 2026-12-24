@@ -123,6 +123,11 @@ export class Game {
     this.updateOver();
   }
 
+  /** 真人正在射擊。停火時魔王和獎池都不累積，乾等不會有好處 */
+  private get fighting(): boolean {
+    return this.humans.some((p) => p.sinceShot < this.config.boss.idleAfter);
+  }
+
   /** 取走這段期間發生的事，供畫面與音效使用。 */
   drainEvents(): GameEvent[] {
     const out = this.events;
@@ -257,7 +262,7 @@ export class Game {
 
   private updateJackpot(inputs: readonly PlayerInput[]): void {
     const { jackpot } = this;
-    let stage = jackpot.tick(DT);
+    const stage = jackpot.tick(DT);
     if (jackpot.stage === 'shoot') {
       for (const player of this.humans) {
         const input = inputs[player.index];
@@ -299,7 +304,7 @@ export class Game {
       launcher.begin();
       this.events.push({ type: 'aim', player: index });
     }
-    if (this.humans.some((p) => p.sinceShot < this.config.boss.idleAfter)) this.boss.clock += DT;
+    if (this.fighting) this.boss.clock += DT;
     if (this.humans.some((p) => p.launcher.busy)) return;
     if (this.jackpot.ready) {
       if (this.jackpot.wait(DT)) this.events.push({ type: 'jackpot', stage: 'enter', tickets: 0 });
@@ -394,7 +399,7 @@ export class Game {
     const { tickets } = this.config.monsters[kind];
     player.ledger.add('tickets', kind, tickets);
     this.events.push({ type: 'kill', player: player.index, id, kind, tickets, x, y, dist });
-    this.jackpot.grow();
+    if (!player.ally || this.fighting) this.jackpot.grow();
     if (kind === 'gas') this.blasts.push({ player, byRocket, x, y, dist, left: this.config.explosion.delay });
     if (player.ally) return;
     if (!byRocket) player.launcher.add(tickets);

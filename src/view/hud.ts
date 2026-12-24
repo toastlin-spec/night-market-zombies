@@ -1,7 +1,7 @@
 import { CONFIG, type MonsterKind } from '../config';
 import type { Game } from '../core/game';
 import type { MissionItem } from '../core/mission';
-import { characterIcon } from './characters';
+import { allyIcon, characterIcon } from './characters';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -14,6 +14,12 @@ export type Tally = Record<MonsterKind | 'crate', number>;
 export class Hud {
   private shown: Record<string, string> = {};
   private items: MissionItem[] = [];
+  /** 剛點亮燈籠時，提示要顯示到遊戲的第幾秒 */
+  private lampUntil = 0;
+
+  constructor() {
+    document.querySelectorAll('#seats .face').forEach((el, i) => { el.innerHTML = allyIcon(i); });
+  }
 
   /** holding：手指或滑鼠是否按著，瞄準導彈的提示會不同 */
   update(game: Game, hasFired: boolean, holding: boolean): void {
@@ -27,9 +33,11 @@ export class Hud {
     if (this.changed('call', String(low && coins > 0))) $('coin').classList.toggle('call', low && coins > 0);
     if (this.changed('coin-off', String(coins === 0))) $<HTMLButtonElement>('coin').disabled = coins === 0;
     const aim = holding ? '移到怪最多的地方，放開就發射！' : '按住瞄準，放開就發射！';
-    this.text('hint', game.boss.active ? '' : player.launcher.aiming ? aim : this.hint(ammo, coins, hasFired));
+    const busy = game.boss.active || game.jackpot.active;
+    this.jackpot(game);
+    this.text('hint', busy ? '' : player.launcher.aiming ? aim : this.lamp(game) || this.hint(ammo, coins, hasFired));
     this.mission(player.mission.items, player.mission.complete);
-    this.boss(game);
+    this.special(game);
   }
 
   private mission(items: MissionItem[], complete: boolean): void {
@@ -44,15 +52,41 @@ export class Hud {
     if (this.changed('mission-done', String(complete))) $('mission').classList.toggle('done', complete);
   }
 
-  private boss({ boss, config }: Game): void {
-    if (this.changed('boss-on', String(boss.active))) $('boss').hidden = !boss.active;
-    if (!boss.active) return;
-    const { breakHits } = config.boss;
-    const ready = boss.stage === 'tap';
-    this.text('boss-title', ready ? '狂點畫面！' : '珍奶魔王來襲！');
-    this.text('boss-count', `${boss.hits} / ${breakHits} 下`);
-    this.text('boss-time', ready ? `剩 ${Math.ceil(boss.left)} 秒` : '');
-    if (this.changed('boss-bar', String(boss.hits))) $('boss-bar').style.transform = `scaleX(${Math.min(1, boss.hits / breakHits)})`;
+  private jackpot({ jackpot, players }: Game): void {
+    this.text('pot-value', String(jackpot.pot));
+    if (this.changed('lamps', String(jackpot.lamps))) {
+      $('lamps').setAttribute('aria-label', `燈籠亮 ${jackpot.lamps} 盞，共 3 盞`);
+      $('lamps').querySelectorAll('i').forEach((el, i) => el.classList.toggle('lit', i < jackpot.lamps));
+    }
+    for (const { index, ally, ledger } of players) if (ally) this.text(`seat-${index}`, String(ledger.tickets));
+  }
+
+  /** 剛點亮燈籠時顯示還差幾盞 */
+  private lamp({ time, jackpot, config }: Game): string {
+    if (jackpot.ready) return '三盞全亮，挑戰大獎！';
+    if (time > this.lampUntil) return '';
+    return `燈籠亮了！再 ${config.jackpot.lamps - jackpot.lamps} 盞就挑戰大獎`;
+  }
+
+  lit(time: number): void {
+    this.lampUntil = time + 2.5;
+  }
+
+  reset(): void {
+    this.lampUntil = 0;
+  }
+
+  /** 魔王和射氣球共用的進度面板 */
+  private special({ boss, jackpot, config }: Game): void {
+    const active = boss.active || jackpot.active;
+    if (this.changed('special-on', String(active))) $('special').hidden = !active;
+    if (!active) return;
+    const ready = boss.stage === 'tap' || jackpot.stage === 'shoot';
+    const [done, need] = boss.active ? [boss.hits, config.boss.breakHits] : [jackpot.popped, jackpot.balloons.length];
+    this.text('special-title', boss.active ? (ready ? '狂點畫面！' : '珍奶魔王來襲！') : `${ready ? '全破得' : '挑戰大獎'} ${jackpot.pot} 張`);
+    this.text('special-count', boss.active ? `${done} / ${need} 下` : `已破 ${done} / ${need}`);
+    this.text('special-time', ready ? `剩 ${Math.ceil(boss.active ? boss.left : jackpot.left)} 秒` : '');
+    if (this.changed('special-bar', `${done}/${need}`)) $('special-bar').style.transform = `scaleX(${Math.min(1, done / need)})`;
   }
 
   best(value: number): void {
