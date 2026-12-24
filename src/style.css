@@ -18,8 +18,26 @@ body {
 #hud { position: fixed; inset: 0; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 #hud button { pointer-events: auto; font: inherit; touch-action: none; cursor: pointer; }
 .plate { background: var(--ink); border: 3px solid var(--cream); color: var(--cream); font-variant-numeric: tabular-nums; border-radius: 12px; }
-#best { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left)); padding: 4px 14px; font-size: 16px; }
+#best { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: calc(126px + env(safe-area-inset-right)); height: 46px; padding: 0 14px; font-size: 16px; line-height: 40px; white-space: nowrap; }
 #best b { color: var(--yellow); font-size: 22px; margin-left: 6px; }
+#mission { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left)); padding: 6px 12px 7px; }
+#mission p { display: flex; justify-content: space-between; gap: 18px; color: var(--yellow); font-size: 16px; }
+#mission em { font-style: normal; color: #7fe3ff; }
+#mission .finish, #mission.done .reward { display: none; }
+#mission.done .finish { display: inline; color: #9dff8a; }
+#mission.done { border-color: #9dff8a; animation: bump .3s; }
+#mission-items { display: flex; gap: 14px; }
+#mission-items span { display: flex; align-items: center; gap: 4px; min-width: 74px; font-size: 20px; }
+#mission-items svg { height: 42px; }
+#mission-items .full { color: #9dff8a; }
+
+#boss { position: absolute; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(420px, 40vw); text-align: center; text-shadow: 0 0 6px var(--ink), 0 3px 0 var(--ink); }
+#boss-title { display: block; font-size: clamp(26px, 4vw, 44px); line-height: 1.2; color: var(--yellow); animation: call-text .4s infinite; }
+#boss .meter { height: 22px; margin: 6px 0 2px; background: var(--ink); border: 3px solid var(--cream); border-radius: 12px; overflow: hidden; }
+#boss .meter i { display: block; height: 100%; background: linear-gradient(90deg, #ffb52e, #ff4d6d); transform: scaleX(0); transform-origin: left; transition: transform .08s; }
+#boss p { display: flex; justify-content: space-between; font-size: 19px; font-variant-numeric: tabular-nums; }
+@keyframes call-text { 50% { transform: scale(1.07); } }
+
 #tools { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); display: flex; gap: 10px; }
 #tools button { width: 46px; height: 46px; padding: 9px; background: var(--ink); border: 3px solid var(--cream); border-radius: 12px; color: var(--cream); }
 #tools svg { display: block; fill: currentColor; }
@@ -72,12 +90,16 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 #result.record h2 { color: var(--yellow); }
 .score { font-size: 24px; }
 .score b { font-size: 88px; line-height: 1.1; color: var(--yellow); font-variant-numeric: tabular-nums; }
-#result ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 24px; }
+#result ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 14px 0 24px; }
 #result li { background: #2a1850; border-radius: 14px; padding: 8px 2px; font-size: 22px; line-height: 1.25; }
 #result li svg { display: block; height: 76px; margin: 0 auto 2px; }
 #result li small { display: block; font-size: 14px; color: #cdbdf0; }
 
 @media (max-width: 720px) {
+  #best { top: calc(66px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); height: 38px; line-height: 32px; font-size: 14px; }
+  #best b { font-size: 18px; }
+  #mission p { font-size: 14px; } #mission-items { gap: 8px; } #mission-items span { font-size: 17px; min-width: 62px; } #mission-items svg { height: 34px; }
+  #boss { top: calc(118px + env(safe-area-inset-top)); width: 84vw; }
   #panel { gap: 76px; bottom: calc(14px + env(safe-area-inset-bottom)); }
   #panel .plate { width: 116px; height: 50px; font-size: 26px; padding: 0 11px; gap: 7px; }
   #ammo svg { height: 26px; } #tickets svg { height: 20px; }
@@ -85,10 +107,12 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   #coin span { font-size: 23px; } #coin small { font-size: 15px; }
 }
 @media (max-height: 480px) {
+  #mission { padding: 3px 10px 4px; } #mission p { font-size: 13px; } #mission-items span { font-size: 16px; min-width: 58px; } #mission-items svg { height: 28px; }
+  #boss { top: calc(6px + env(safe-area-inset-top)); width: 34vw; } #hud:has(#boss:not([hidden])) #best { visibility: hidden; } #boss .meter { height: 16px; margin: 2px 0 0; } #boss p { font-size: 15px; } #boss-title { font-size: 24px; }
   #panel .plate { height: 44px; width: 128px; font-size: 24px; } #panel { gap: 76px; bottom: 8px; }
   #coin { width: 96px; height: 96px; } #coin span { font-size: 21px; } #coin small { font-size: 14px; }
   #title h1 { font-size: 64px; } #title p { margin: 20px 0 14px; font-size: 18px; } #title p br { display: none; } #title .keys { margin-top: 14px; }
   .go { font-size: 24px; padding: 8px 28px; }
   #result { padding: 12px 20px 18px; } .score b { font-size: 52px; } #result ul { margin: 8px 0 14px; } #result li svg { height: 44px; }
 }
-@media (prefers-reduced-motion: reduce) { #coin.call, #tickets.bump b { animation: none; } #coin.call { box-shadow: 0 0 0 8px var(--yellow); } }
+@media (prefers-reduced-motion: reduce) { #coin.call, #tickets.bump b, #boss-title, #mission.done { animation: none; } #coin.call { box-shadow: 0 0 0 8px var(--yellow); } }

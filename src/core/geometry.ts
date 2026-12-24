@@ -1,4 +1,4 @@
-import type { GameConfig, MonsterKind, TargetKind } from '../config';
+import type { MonsterKind, TargetKind } from '../config';
 import type { Spot, Target } from './types';
 
 export const isMonster = (kind: TargetKind): kind is MonsterKind => kind !== 'crate' && kind !== 'airdrop';
@@ -12,14 +12,8 @@ export function project(x: number, dist: number, y: number): { u: number; v: num
   return { u: x * s, v: (CAMERA_HEIGHT - y) * s, s };
 }
 
-/** 怪物腰部的離地高度，玩家通常瞄這裡 */
+/** 怪物腰部的離地高度，閃電連到這裡 */
 export const WAIST = 135;
-
-/** 準星位置 → 導彈落在街道上的哪一點，限制在街道範圍內。 */
-export function landing(u: number, v: number, street: GameConfig['street']): Spot {
-  const dist = v > 0 ? Math.min(street.far, Math.max(street.near, (CAMERA_HEIGHT - WAIST) / v)) : street.far;
-  return { x: Math.max(-street.halfWidth, Math.min(street.halfWidth, u * dist)), y: 0, dist };
-}
 
 type Box = Pick<Target, 'x' | 'y' | 'dist' | 'w' | 'h'>;
 
@@ -43,4 +37,13 @@ export function pickTarget(targets: readonly Target[], u: number, v: number, rad
 export function within(targets: readonly Target[], at: Pick<Spot, 'x' | 'dist'>, radius: number, depthScale: number): Target[] {
   const gap = (t: Target) => Math.hypot(t.x - at.x, (t.dist - at.dist) * depthScale);
   return targets.filter((t) => isMonster(t.kind) && gap(t) <= radius).sort((a, b) => gap(a) - gap(b));
+}
+
+/** 準星平面上，碰到圓圈的所有怪物，不分遠近。玩家看到的圈就是導彈的範圍。 */
+export function inCircle(targets: readonly Target[], u: number, v: number, radius: number): Target[] {
+  return targets.filter((t) => {
+    if (!isMonster(t.kind)) return false;
+    const r = rectOf(t);
+    return Math.hypot(Math.max(r.left - u, 0, u - r.right), Math.max(r.top - v, 0, v - r.bottom)) <= radius;
+  });
 }

@@ -1,19 +1,23 @@
 import { CONFIG, type MonsterKind } from '../config';
-import type { Player } from '../core/game';
+import type { Game } from '../core/game';
+import type { MissionItem } from '../core/mission';
 import { characterIcon } from './characters';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const NAMES: [MonsterKind | 'crate', string][] = [
-  ['office', '上班族'], ['rider', '外送員'], ['gas', '瓦斯桶'], ['crate', '箱子'],
+  ['office', '上班族'], ['rider', '外送員'], ['gas', '瓦斯桶'], ['fat', '大胃王'], ['crate', '箱子'],
 ];
 export type Tally = Record<MonsterKind | 'crate', number>;
 
 /** 計分板：只在數字改變時更新網頁元件。 */
 export class Hud {
   private shown: Record<string, string> = {};
+  private items: MissionItem[] = [];
 
-  update(player: Player, hasFired: boolean): void {
+  /** holding：手指或滑鼠是否按著，瞄準導彈的提示會不同 */
+  update(game: Game, hasFired: boolean, holding: boolean): void {
+    const player = game.players[0]!;
     const { ammo, coins, tickets } = player.ledger;
     this.text('ammo-value', String(ammo));
     this.text('coin-value', String(coins));
@@ -22,7 +26,33 @@ export class Hud {
     if (this.changed('low', String(low))) $('ammo').classList.toggle('low', low);
     if (this.changed('call', String(low && coins > 0))) $('coin').classList.toggle('call', low && coins > 0);
     if (this.changed('coin-off', String(coins === 0))) $<HTMLButtonElement>('coin').disabled = coins === 0;
-    this.text('hint', this.hint(ammo, coins, hasFired));
+    const aim = holding ? '移到怪最多的地方，放開就發射！' : '按住瞄準，放開就發射！';
+    this.text('hint', game.boss.active ? '' : player.launcher.aiming ? aim : this.hint(ammo, coins, hasFired));
+    this.mission(player.mission.items, player.mission.complete);
+    this.boss(game);
+  }
+
+  private mission(items: MissionItem[], complete: boolean): void {
+    if (items !== this.items) {
+      this.items = items;
+      $('mission-items').innerHTML = items.map((it, i) => `<span>${characterIcon(it.kind)}<b id="need-${i}"></b></span>`).join('');
+      items.forEach((_, i) => delete this.shown[`need-${i}`]);
+    }
+    items.forEach((it, i) => {
+      if (this.text(`need-${i}`, `${it.done}/${it.need}`)) $(`need-${i}`).classList.toggle('full', it.done >= it.need);
+    });
+    if (this.changed('mission-done', String(complete))) $('mission').classList.toggle('done', complete);
+  }
+
+  private boss({ boss, config }: Game): void {
+    if (this.changed('boss-on', String(boss.active))) $('boss').hidden = !boss.active;
+    if (!boss.active) return;
+    const { breakHits } = config.boss;
+    const ready = boss.stage === 'tap';
+    this.text('boss-title', ready ? '狂點畫面！' : '珍奶魔王來襲！');
+    this.text('boss-count', `${boss.hits} / ${breakHits} 下`);
+    this.text('boss-time', ready ? `剩 ${Math.ceil(boss.left)} 秒` : '');
+    if (this.changed('boss-bar', String(boss.hits))) $('boss-bar').style.transform = `scaleX(${Math.min(1, boss.hits / breakHits)})`;
   }
 
   best(value: number): void {

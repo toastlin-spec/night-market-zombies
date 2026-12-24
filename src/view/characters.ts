@@ -12,6 +12,7 @@ export const SKINS: Record<TargetKind, string[]> = {
   office: ['#79d6b0', '#8fb8ef'],
   rider: ['#8fb8ef', '#79d6b0'],
   gas: ['#c59cf0', '#79d6b0'],
+  fat: ['#c59cf0'],
   crate: ['#c98544'],
   airdrop: ['#c98544'],
 };
@@ -99,6 +100,61 @@ function gas(skin: string, p: Pose): string {
   );
 }
 
+const skewer = [-296, -268, -240]
+  .map((y, i) => `<ellipse cx="154" cy="${y}" rx="21" ry="15" fill="${i % 2 ? '#e0752e' : '#c8552b'}" ${LINE4}/>`)
+  .join('');
+
+/** 大胃王：廚師帽、圍裙，手拿烤串。整體縮小一點，帽子才不會超出貼圖 */
+function fat(skin: string, p: Pose): string {
+  return (
+    `<g transform="translate(-8 0) scale(.93)">` +
+    up(p.left, `<path d="M-52-46L-56-4h42L-6-42Z" fill="#3b5a7a" ${LINE}/>`) +
+    up(p.right, `<path d="M6-42L14-4h42L52-46Z" fill="#3b5a7a" ${LINE}/>`) +
+    turn(p.lean * 0.8, 0, -40,
+      turn(p.swing, -88, -124, `<path d="M-94-140Q-146-120-150-70l26 4Q-116-100-82-106Z" fill="${skin}" ${LINE}/>`) +
+      turn(p.swing * 0.35, 88, -124,
+        `<path d="M94-140Q140-150 142-204l24 0Q170-116 84-104Z" fill="${skin}" ${LINE}/>` +
+        `<path d="M154-120V-312" stroke="${INK}" stroke-width="12" stroke-linecap="round"/><path d="M154-120V-312" stroke="#e8c48a" stroke-width="5"/>${skewer}`) +
+      `<path d="M-98-120Q-96-172 0-174 96-172 98-120 106-40 0-34-106-40-98-120Z" fill="#fff4e0" ${LINE}/>` +
+      `<path d="M-62-150Q0-128 62-150L70-60Q0-38-70-60Z" fill="#e8415a" ${LINE}/>` +
+      `<path d="M-60-222Q-62-276 0-278 62-276 60-218 70-158 0-154-70-158-60-222Z" fill="${skin}" ${LINE}/>` +
+      `<path d="M-50-268Q-86-300-46-322-20-350 6-326 50-346 56-308 80-284 50-266 0-254-50-268Z" fill="#fff" ${LINE}/>` +
+      `${eyes(-226, 17, 14)}${mouth(-196, 36, 22 * p.jaw)}`) +
+    `</g>`
+  );
+}
+
+/** 珍奶魔王。原點在杯底中央，約 360 寬、560 高；hurt 是被打的表情 */
+export function drawBoss(hurt: boolean): string {
+  const pearls = [[-92, -34], [-48, -26], [-4, -32], [42, -26], [88, -36], [-70, -68], [-24, -64], [22, -68], [66, -70], [-46, -102], [44, -106]]
+    .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="21" fill="#2a1512"/><circle cx="${x! - 7}" cy="${y! - 7}" r="5" fill="#fff" opacity=".45"/>`)
+    .join('');
+  const face = hurt
+    ? `<path d="M-86-300l40 22-40 22M86-300l-40 22 40 22" fill="none" ${LINE.replace('"6"', '"13"')}/>` +
+      `<path d="M-46-196Q0-246 46-196 30-168 0-168-30-168-46-196Z" fill="#6b1230" ${LINE}/>`
+    : `<g ${LINE}><circle cx="-62" cy="-276" r="42" fill="#fffde8"/><circle cx="62" cy="-280" r="36" fill="#fffde8"/></g>` +
+      `<circle cx="-50" cy="-268" r="15" fill="${INK}"/><circle cx="52" cy="-272" r="13" fill="${INK}"/>` +
+      `<path d="M-112-334l62 26M112-338l-62 26" ${LINE.replace('"6"', '"14"')}/>` +
+      `<path d="M-74-206Q0-232 74-210 68-140 0-136-66-140-74-206Z" fill="#6b1230" ${LINE}/>` +
+      `<path d="M-58-211l12 24 14-29ZM32-220l12 28 14-24ZM-14-138l12-26 14 26Z" fill="#fffde8"/>`;
+  return (
+    `<path d="M52-392L92-566l38 9L92-384Z" fill="#ff4d6d" ${LINE}/><path d="M60-430l38 9M72-482l38 9M84-532l38 9" stroke="#fff4e0" stroke-width="9"/>` +
+    `<path d="M-150-196Q-214-188-226-128l34 12Q-190-152-140-154Z" fill="#c9905a" ${LINE}/><path d="M150-196Q214-214 238-276l30 22Q236-172 142-154Z" fill="#c9905a" ${LINE}/>` +
+    `<path d="M-168-384H168L128-6Q0 14-128-6Z" fill="#e2ad74" ${LINE}/>` +
+    `<path d="M-168-384H168L162-330Q80-304 0-330T-162-330Z" fill="#fff1d6" opacity=".9"/>${pearls}` +
+    `<path d="M-146-360L-116-60" stroke="#fff" stroke-width="13" stroke-linecap="round" opacity=".55"/>` +
+    `<path d="M-168-384H168L128-6Q0 14-128-6Z" fill="none" ${LINE}/>` +
+    `<path d="M-182-412Q-150-470 0-472 150-470 182-412Z" fill="#7fe3ff" opacity=".8"/><path d="M-182-412Q-150-470 0-472 150-470 182-412Z" fill="none" ${LINE}/>` +
+    `<rect x="-192" y="-416" width="384" height="34" rx="14" fill="#27c4c0" ${LINE}/>${face}`
+  );
+}
+
+/** 導彈，彈頭朝上，原點在中心 */
+export const drawRocket = () =>
+  `<path d="M-26 40L-54 74V26L-26-6ZM26 40L54 74V26L26-6Z" fill="#ffb52e" ${LINE}/>` +
+  `<path d="M-28 50V-22Q-28-70 0-92 28-70 28-22V50Z" fill="#ff5a3c" ${LINE}/>` +
+  `<path d="M-24-40Q-18-72 0-92 18-72 24-40Z" fill="#fff8e0" ${LINE}/><circle cx="0" cy="-8" r="13" fill="#7fe3ff" ${LINE}/>`;
+
 const crate = () =>
   `<path d="M-48-78h96V0h-96Z" fill="#c98544" ${LINE}/><path d="M-48-78l16-20H64L48-78Z" fill="#eab06a" ${LINE}/>` +
   `<path d="M48-78l16-20v76L48 0Z" fill="#9c5f2e" ${LINE}/><path d="M-48-52H48M-48-24H48" stroke="${INK}" stroke-width="4" opacity=".6"/>` +
@@ -110,7 +166,7 @@ const airdrop = () =>
   `<path d="M-100-196L-20-98M-54-196L-8-98M54-196L18-98M100-196L40-98" stroke="${INK}" stroke-width="3.5"/>` +
   crate();
 
-const isWalker = (kind: TargetKind) => kind === 'office' || kind === 'rider' || kind === 'gas';
+const isWalker = (kind: TargetKind) => kind !== 'crate' && kind !== 'airdrop';
 export const framesOf = (kind: TargetKind) => (isWalker(kind) ? WALK_FRAMES : 1);
 
 export function drawCharacter(kind: TargetKind, skin: string, frame = 0): string {
@@ -118,6 +174,7 @@ export function drawCharacter(kind: TargetKind, skin: string, frame = 0): string
     case 'office': return office(skin, pose(frame, 14));
     case 'rider': return rider(skin, pose(frame, 24));
     case 'gas': return gas(skin, pose(frame, 12));
+    case 'fat': return fat(skin, pose(frame, 10));
     case 'crate': return crate();
     case 'airdrop': return airdrop();
   }
@@ -128,4 +185,4 @@ export const CHARACTER_DEFS =
 
 /** 選單和結算畫面用的小圖示 */
 export const characterIcon = (kind: TargetKind) =>
-  `<svg viewBox="-125 -330 260 340" aria-hidden="true">${CHARACTER_DEFS}${drawCharacter(kind, SKINS[kind][0]!, 1)}</svg>`;
+  `<svg viewBox="${kind === 'fat' ? '-170 -340 350 350' : '-125 -330 260 340'}" aria-hidden="true">${CHARACTER_DEFS}${drawCharacter(kind, SKINS[kind][0]!, 1)}</svg>`;

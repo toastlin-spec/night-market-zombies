@@ -1,8 +1,8 @@
 /** 音效全部即時合成，不需要音檔。瀏覽器規定要在點擊後才能出聲，所以由 unlock 建立。 */
 export type SoundName =
-  | 'pistol' | 'gatling' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record';
+  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record';
 
-const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25 };
+const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25, tap: 0.04 };
 
 export class Sound {
   private ctx: AudioContext | undefined;
@@ -50,6 +50,15 @@ export class Sound {
     switch (name) {
       case 'pistol': this.hiss(0.09, 2600, 500, 0.35); this.tone('square', 420, 110, 0.07, 0.14); break;
       case 'gatling': this.hiss(0.07, 3600, 900, 0.32); this.tone('sawtooth', 300, 90, 0.06, 0.16); break;
+      case 'shotgun': this.hiss(0.2, 1900, 160, 0.6); this.tone('sawtooth', 190, 45, 0.14, 0.26); break;
+      case 'lightning': this.hiss(0.12, 9000, 2600, 0.22); this.tone('sawtooth', 1700, 180, 0.13, 0.12); this.tone('square', 900, 1500, 0.06, 0.06, 0.04); break;
+      case 'aim': [440, 587, 740, 880].forEach((f, i) => this.tone('square', f, f, 0.12, 0.12, i * 0.08)); break;
+      case 'launch': this.hiss(0.85, 300, 3200, 0.5); this.tone('sawtooth', 110, 420, 0.8, 0.18); break;
+      case 'impact': this.hiss(1.1, 1400, 40, 1); this.tone('sine', 170, 26, 0.9, 0.9); break;
+      case 'boss': [147, 139, 131, 98].forEach((f, i) => this.tone('sawtooth', f, f, 0.26, 0.22, i * 0.2)); break;
+      case 'tap': this.tone('square', 320, 640, 0.06, 0.13); this.hiss(0.05, 2400, 900, 0.2); break;
+      case 'broken': this.hiss(0.6, 1500, 80, 0.8); [659, 784, 988, 1319].forEach((f, i) => this.tone('square', f, f, 0.16, 0.12, i * 0.08)); break;
+      case 'mission': [784, 988, 1175, 1568].forEach((f, i) => this.tone('triangle', f, f, 0.16, 0.22, i * 0.08)); break;
       case 'empty': this.tone('square', 190, 150, 0.05, 0.1); break;
       case 'hit': this.tone('triangle', 240, 120, 0.06, 0.22); break;
       case 'kill': this.tone('sine', 520, 980, 0.09, 0.2); this.hiss(0.06, 1200, 400, 0.12); break;

@@ -1,7 +1,7 @@
 import * as Phaser from 'phaser';
 import { CONFIG } from './config';
 import { Game, TICKS_PER_SECOND } from './core/game';
-import type { GameEvent } from './core/types';
+import type { GameEvent, PlayerInput } from './core/types';
 import { Controls } from './input/controls';
 import { load, save } from './storage';
 import { Sound } from './view/audio';
@@ -17,7 +17,7 @@ const MAX_STEPS = 6;
 const MAX_PIXELS = 2_600_000;
 
 type Mode = 'title' | 'playing' | 'paused' | 'result';
-const newTally = (): Tally => ({ office: 0, rider: 0, gas: 0, crate: 0 });
+const newTally = (): Tally => ({ office: 0, rider: 0, gas: 0, fat: 0, crate: 0 });
 
 class App {
   private mode: Mode = 'title';
@@ -45,6 +45,7 @@ class App {
     $('coin').addEventListener('pointerdown', (e) => { e.preventDefault(); this.controls.pressCoin(); });
     $('coin').addEventListener('click', (e) => { if (e.detail === 0) this.controls.pressCoin(); });
     addEventListener('keydown', (e) => this.key(e));
+    addEventListener('keyup', (e) => { if (e.code === 'Space') this.controls.tapKey(false); });
     addEventListener('blur', () => this.controls.release());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); });
     addEventListener('resize', () => this.resize());
@@ -126,14 +127,25 @@ class App {
       this.lag = Math.min(this.lag + delta, STEP * MAX_STEPS);
       while (this.lag >= STEP) {
         this.lag -= STEP;
-        this.game.step(this.mode === 'playing' ? [{ ...toAim(scene.layout, aimPx.x, aimPx.y), trigger: this.controls.trigger, coin: this.controls.takeCoin() }] : []);
+        this.game.step(this.mode === 'playing' ? [this.input(aimPx)] : []);
       }
       const events = this.game.drainEvents();
       scene.play(events, this.game, aimPx);
       if (this.mode === 'playing') this.react(events);
     }
     scene.draw({ game: this.game, lead: this.mode === 'paused' ? 0 : this.lag / 1000, aim: aimPx, armed: this.mode === 'playing' || this.mode === 'paused', delta: this.mode === 'paused' ? 0 : delta });
-    if (this.mode === 'playing') this.hud.update(this.game.players[0]!, this.hasFired);
+    if (this.mode === 'playing') this.hud.update(this.game, this.hasFired, this.controls.trigger);
+  }
+
+  private input(aimPx: { x: number; y: number }): PlayerInput {
+    const { controls, game, scene } = this;
+    return {
+      ...toAim(scene.layout, aimPx.x, aimPx.y),
+      trigger: controls.trigger || (game.boss.active && controls.key),
+      coin: controls.takeCoin(),
+      released: controls.takeReleased(),
+      taps: controls.takeTaps(),
+    };
   }
 
   private react(events: readonly GameEvent[]): void {
@@ -147,7 +159,19 @@ class App {
         case 'kill': this.tally[e.kind]++; sound.play(e.tickets >= 4 ? 'bigKill' : 'kill'); break;
         case 'explode': sound.play('explode'); break;
         case 'open': this.tally.crate++; if (e.reward === 'ammo') sound.play('ammo'); break;
-        case 'weapon': if (e.weapon === 'gatling') sound.play('weapon'); break;
+        case 'weapon': if (e.weapon !== 'pistol') sound.play('weapon'); break;
+        case 'aim': sound.play('aim'); break;
+        case 'launch': sound.play('launch'); break;
+        case 'impact': sound.play('impact'); break;
+        case 'bossHit': sound.play('tap'); break;
+        case 'mission': sound.play('mission'); break;
+        case 'boss':
+          if (e.stage === 'enter') {
+            sound.play('boss');
+            // 按鈕若還有焦點，空白鍵會變成按按鈕
+            (document.activeElement as HTMLElement | null)?.blur();
+          } else if (e.stage === 'broken') sound.play('broken');
+          break;
         case 'coin': sound.play('coin'); break;
         case 'over': over = true; break;
       }
@@ -159,6 +183,10 @@ class App {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyM') this.toggleMute();
     if (this.mode === 'playing' && e.code === 'KeyC') this.controls.pressCoin();
+    if (this.mode === 'playing' && this.game.boss.active && e.code === 'Space') {
+      e.preventDefault();
+      this.controls.tapKey(true);
+    }
     if (e.code === 'KeyP' || e.code === 'Escape') {
       if (this.mode === 'playing') this.pause();
       else if (this.mode === 'paused') this.resume();
@@ -199,7 +227,7 @@ class App {
 async function boot(): Promise<void> {
   $('street').innerHTML = drawStreet();
   // 字型載不到就用系統字型，不讓玩家乾等
-  const font = document.fonts.load(FONT.replace('%', '40'), '+145發機關槍連環爆！').catch(() => undefined);
+  const font = document.fonts.load(FONT.replace('%', '40'), '+123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成！').catch(() => undefined);
   await Promise.race([font, new Promise((done) => setTimeout(done, 2500))]);
   const scene = new StreetScene(await createArt());
   scene.onReady = () => {

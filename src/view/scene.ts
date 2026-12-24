@@ -1,12 +1,13 @@
 import * as Phaser from 'phaser';
 import type { TargetKind } from '../config';
-import { CONFIG } from '../config';
 import type { Game } from '../core/game';
-import { project } from '../core/geometry';
+import { inCircle, project, WAIST } from '../core/geometry';
 import type { GameEvent, Target } from '../core/types';
+import { BossView } from './boss';
 import { framesOf } from './characters';
-import { layoutFor, toScreen, type Layout } from './layout';
-import { ART, characterKey, skinIndex, type Art } from './textures';
+import { drawBlastZone, drawBolt, drawGauge, drawReticle, type Point } from './effects';
+import { layoutFor, toAim, toScreen, type Layout } from './layout';
+import { ART, BOSS_ART, characterKey, skinIndex, type Art } from './textures';
 
 type Image = Phaser.GameObjects.Image;
 interface Actor {
@@ -36,22 +37,28 @@ interface Bit {
 const BITS = {
   smoke: { speed: 170, life: 0.5, from: 0.5, to: 1.3, gravity: -60, up: 0 },
   spark: { speed: 620, life: 0.36, from: 0.9, to: 0, gravity: 0, up: 0 },
+  pearl: { speed: 760, life: 0.8, from: 0.75, to: 0.45, gravity: 1700, up: 420 },
   plank: { speed: 480, life: 0.75, from: 1.2, to: 0.6, gravity: 1700, up: 520 },
 };
+interface Bolt {
+  from: Point;
+  to: Point;
+  left: number;
+}
+const BOLT_SECONDS = 0.2;
+
 export interface Frame {
   game: Game;
   /** 尚未滿一格的時間，用來讓移動更平順 */
   lead: number;
-  aim: { x: number; y: number };
+  aim: Point;
   /** 畫面上的準星、砲台要不要顯示 */
   armed: boolean;
   delta: number;
 }
 
-const DEPTH = { shadow: 1, street: 10, fx: 2000, tracer: 2100, pop: 2200, turret: 2300, reticle: 2400, banner: 2500 };
-const WALK_FPS: Record<TargetKind, number> = { office: 5, rider: 10, gas: 4.5, crate: 0, airdrop: 0 };
-const YELLOW = 0xffe14a;
-const TEAL = 0x7ff0e4;
+const DEPTH = { shadow: 1, street: 10, boss: 1900, fx: 2000, tracer: 2100, pop: 2200, turret: 2300, reticle: 2400, banner: 2500 };
+const WALK_FPS: Record<TargetKind, number> = { office: 5, rider: 10, gas: 4.5, fat: 3.6, crate: 0, airdrop: 0 };
 
 /** 只負責把核心的狀態和事件畫出來，不做任何規則判斷。 */
 export class StreetScene extends Phaser.Scene {
@@ -69,6 +76,12 @@ export class StreetScene extends Phaser.Scene {
   private base!: Image;
   private muzzle!: Image;
   private reticle!: Phaser.GameObjects.Graphics;
+  private gauge!: Phaser.GameObjects.Graphics;
+  private sparks!: Phaser.GameObjects.Graphics;
+  private missile!: Image;
+  private boss!: BossView;
+  private bolts: Bolt[] = [];
+  private trail = 0;
   private bits: Bit[] = [];
   private recoil = 0;
   private shake = 0;
@@ -84,6 +97,10 @@ export class StreetScene extends Phaser.Scene {
     this.base = this.add.image(0, 0, 'base').setDepth(DEPTH.turret + 1).setVisible(false);
     this.muzzle = this.add.image(0, 0, 'bang').setDepth(DEPTH.turret - 1).setVisible(false);
     this.reticle = this.add.graphics().setDepth(DEPTH.reticle);
+    this.gauge = this.add.graphics().setDepth(DEPTH.turret + 2);
+    this.sparks = this.add.graphics().setDepth(DEPTH.tracer);
+    this.missile = this.add.image(0, 0, 'rocket').setDepth(DEPTH.tracer + 1).setVisible(false);
+    this.boss = new BossView(this, DEPTH.boss);
     this.onReady();
   }
 
@@ -102,20 +119,29 @@ export class StreetScene extends Phaser.Scene {
 
   draw({ game, lead, aim, armed, delta }: Frame): void {
     const dt = Math.min(delta, 100) / 1000;
-    for (const target of game.targets) this.drawTarget(target, lead, dt);
+    // 魔王在場時街道停住：怪物不走，也不能用補間時間抖動
+    const frozen = game.boss.active;
+    const { launcher } = game.players[0]!;
+    const zone = armed && (launcher.aiming || launcher.flight) ? this.blastZone(game, aim) : undefined;
+    for (const target of game.targets) this.drawTarget(target, frozen ? 0 : lead, frozen ? 0 : dt, zone?.caught.has(target.id) ?? false);
     this.drawTurret(game, aim, armed, dt);
+    if (zone) drawBlastZone(this.reticle, zone, zone.radius, this.lineScale(), zone.left, this.time.now * 0.0015);
+    this.drawMissile(game, dt);
+    this.drawBolts(dt);
+    this.boss.draw(game.boss, this.layout, dt, armed);
     this.updateBits(dt);
     this.updateShake(dt);
   }
 
-  play(events: readonly GameEvent[], game: Game, aim: { x: number; y: number }): void {
+  play(events: readonly GameEvent[], game: Game, aim: Point): void {
     for (const e of events) {
       switch (e.type) {
         case 'shot': {
           const muzzle = this.muzzlePoint();
           for (const b of e.bullets) {
             const end = toScreen(this.layout, b.u, b.v);
-            this.tracer(muzzle, end, e.weapon === 'gatling');
+            if (e.weapon === 'lightning') this.bolts.push({ from: muzzle, to: end, left: BOLT_SECONDS });
+            else this.tracer(muzzle, end, e.weapon === 'pistol' ? 0.6 : 0.75);
             if (b.hit !== undefined) this.flash('bang', end.x, end.y, 0.5, 110);
           }
           this.recoil = 1;
@@ -153,7 +179,51 @@ export class StreetScene extends Phaser.Scene {
           break;
         }
         case 'weapon':
-          if (e.weapon === 'gatling') this.banner('pop-gatling');
+          if (e.weapon !== 'pistol') this.banner(`pop-${e.weapon}`);
+          break;
+        case 'chain': {
+          const from = this.pointOf(e.from, WAIST);
+          for (const t of e.to) {
+            const to = this.pointOf(t, WAIST);
+            this.bolts.push({ from, to, left: BOLT_SECONDS });
+            this.flash('bang', to.x, to.y, 0.35, 110);
+          }
+          break;
+        }
+        case 'aim':
+          // 避開中間的操作提示：橫式放在最上方，直式放在提示下方
+          if (this.layout.width > this.layout.height) this.banner('pop-rocket', 0.12, 0.34);
+          else this.banner('pop-rocket', 0.34, 0.7);
+          break;
+        case 'launch':
+          this.recoil = 1;
+          break;
+        case 'impact': {
+          const p = toScreen(this.layout, e.u, e.v);
+          // 貼圖直徑 256，換算成剛好蓋住爆炸圈
+          const size = (game.config.rocket.radius * this.layout.k) / 128;
+          this.flash('glow', p.x, p.y, 2.3 * size, 620, 0.5);
+          this.flash('ring', p.x, p.y, 1.3 * size, 420, 0.15);
+          this.flash('ring', p.x, p.y, 1.7 * size, 620, 0.1);
+          this.burst('smoke', 24, p.x, p.y, size * 1.5);
+          this.burst('spark', 30, p.x, p.y, size * 1.2);
+          this.shake = 1;
+          break;
+        }
+        case 'boss':
+          this.playBoss(e.stage);
+          break;
+        case 'bossHit': {
+          const { x, y, scale } = this.boss.place(this.layout);
+          const at = { x: Phaser.Math.Clamp(aim.x, x - 150 * scale, x + 150 * scale), y: Phaser.Math.Clamp(aim.y, y - 440 * scale, y - 60 * scale) };
+          this.boss.hit();
+          this.flash('bang', at.x, at.y, 0.8, 130);
+          this.burst('pearl', 3, x + 80 * scale, y - 520 * scale, scale);
+          if (e.tickets) this.popTickets(e.tickets, x + (Math.random() - 0.5) * 240 * scale, y - 500 * scale, scale);
+          break;
+        }
+        case 'mission':
+          this.pop('pop-mission', this.layout.width / 2, this.layout.height * (this.layout.width < this.layout.height ? 0.27 : 0.2), 0.8, 1200);
           break;
         case 'escape':
           this.leave(e.id);
@@ -162,12 +232,71 @@ export class StreetScene extends Phaser.Scene {
     }
   }
 
+  private playBoss(stage: 'enter' | 'tap' | 'broken' | 'gone'): void {
+    const { x, y, scale } = this.boss.place(this.layout);
+    if (stage === 'tap') this.shake = 0.7;
+    if (stage === 'enter' || stage === 'tap') return;
+    // 離場：換成一次性的圖片，擊破時飛走，沒擊破就往上跳開
+    const broken = stage === 'broken';
+    const img = this.take(broken ? 'boss-hurt' : 'boss').setOrigin(0.5, 0.94).setDepth(DEPTH.boss + 1).setPosition(x, y).setScale(scale / BOSS_ART.scale);
+    this.tweens.add({
+      targets: img, y: y - (broken ? 60 : 420) * scale, rotation: broken ? 0.5 : 0, scale: (scale / BOSS_ART.scale) * (broken ? 1.25 : 0.5), alpha: 0,
+      ease: 'Quad.In', duration: broken ? 420 : 520, onComplete: () => this.give(img),
+    });
+    if (!broken) return;
+    this.shake = 1;
+    this.flash('glow', x, y - 280 * scale, 4 * scale, 520, 0.4);
+    this.burst('pearl', 34, x, y - 280 * scale, scale * 1.3);
+    this.burst('spark', 24, x, y - 280 * scale, scale * 1.6);
+    this.banner('pop-broken');
+  }
+
+  /** 瞄準或飛行中的爆炸圈，以及會被炸到的怪 */
+  private blastZone(game: Game, aim: Point) {
+    const { launcher } = game.players[0]!;
+    const { radius, aimSeconds } = game.config.rocket;
+    const { u, v } = launcher.flight ?? toAim(this.layout, aim.x, aim.y);
+    return {
+      ...toScreen(this.layout, u, v), radius: radius * this.layout.k, left: launcher.aimLeft / aimSeconds,
+      caught: new Set(inCircle(game.targets, u, v, radius).map((t) => t.id)),
+    };
+  }
+
+  private drawMissile(game: Game, dt: number): void {
+    const { flight } = game.players[0]!.launcher;
+    this.missile.setVisible(flight !== undefined);
+    if (!flight) return;
+    const t = Phaser.Math.Clamp(1 - flight.left / game.config.rocket.flight, 0, 1);
+    const from = this.turretBase();
+    const to = toScreen(this.layout, flight.u, flight.v);
+    const lift = this.layout.height * 0.34;
+    const at = (n: number) => ({ x: from.x + (to.x - from.x) * n, y: from.y + (to.y - from.y) * n - Math.sin(n * Math.PI) * lift });
+    const [p, next] = [at(t), at(t + 0.02)];
+    const size = Phaser.Math.Linear(0.62 * from.scale, 0.34 * this.lineScale(), t);
+    this.missile.setPosition(p.x, p.y).setRotation(Math.atan2(next.y - p.y, next.x - p.x) + Math.PI / 2).setScale(size);
+    this.trail += dt;
+    if (this.trail < 0.03) return;
+    this.trail = 0;
+    this.burst('smoke', 1, p.x, p.y, size * 0.9);
+  }
+
+  private drawBolts(dt: number): void {
+    this.sparks.clear();
+    this.bolts = this.bolts.filter((b) => (b.left -= dt) > 0);
+    for (const b of this.bolts) drawBolt(this.sparks, b.from, b.to, this.lineScale(), Math.min(1, (b.left / BOLT_SECONDS) * 1.6));
+  }
+
+  /** 線條粗細：小螢幕也不能太細 */
+  private lineScale(): number {
+    return Math.max(this.layout.k, 0.7 * this.density);
+  }
+
   private pointOf(at: { x: number; y: number; dist: number }, height: number) {
     const { u, v, s } = project(at.x, at.dist, at.y + height);
     return { ...toScreen(this.layout, u, v), s: s * this.layout.k };
   }
 
-  private drawTarget(t: Target, lead: number, dt: number): void {
+  private drawTarget(t: Target, lead: number, dt: number, marked: boolean): void {
     const actor = this.actors.get(t.id) ?? this.enter(t);
     const { u, v, s } = project(t.x, t.dist - t.speed * lead, t.y);
     const p = toScreen(this.layout, u, v);
@@ -188,11 +317,11 @@ export class StreetScene extends Phaser.Scene {
       .setAlpha(show)
       .setDepth(DEPTH.street + 1000 - t.dist * 100);
     if (actor.hurt > 0.45) actor.body.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
-    else actor.body.setTint(haze(s)).setTintMode(Phaser.TintModes.MULTIPLY);
+    else actor.body.setTint(marked ? 0xff9a7a : haze(s)).setTintMode(Phaser.TintModes.MULTIPLY);
 
     const ground = toScreen(this.layout, u, project(t.x, t.dist, 0).v);
     actor.shadow.setPosition(ground.x, ground.y).setScale(size * (t.w / 110), size * 0.3).setAlpha(show * (t.y > 0 ? 0.5 : 1));
-    actor.value?.setPosition(p.x, p.y - 350 * size).setScale(Math.max(0.36 * this.layout.k, size * 0.72)).setAlpha(show).setDepth(actor.body.depth + 0.5);
+    actor.value?.setPosition(p.x, p.y - (t.kind === 'fat' ? 372 : 350) * size).setScale(Math.max(0.36 * this.layout.k, size * 0.72)).setAlpha(show).setDepth(actor.body.depth + 0.5);
   }
 
   private enter(t: Target): Actor {
@@ -202,7 +331,7 @@ export class StreetScene extends Phaser.Scene {
       skin,
       shadow: this.take('shadow').setDepth(DEPTH.shadow),
       body: this.take(characterKey(t.kind, skin, 0)).setOrigin(0.5, ART.footY / ART.size),
-      value: t.kind === 'gas' ? this.take('value-gas') : undefined,
+      value: t.kind === 'gas' || t.kind === 'fat' ? this.take(`value-${t.kind}`) : undefined,
       hurt: 0,
       phase: t.look * 4,
       shown: 0,
@@ -269,52 +398,30 @@ export class StreetScene extends Phaser.Scene {
     return { x: x + Math.sin(this.turret.rotation) * reach, y: y - Math.cos(this.turret.rotation) * reach };
   }
 
-  private drawTurret(game: Game, aim: { x: number; y: number }, armed: boolean, dt: number): void {
+  private drawTurret(game: Game, aim: Point, armed: boolean, dt: number): void {
     const player = game.players[0]!;
-    const gatling = player.weapon === 'gatling';
+    const { launcher, weapon } = player;
     this.turret.setVisible(armed);
     this.base.setVisible(armed);
     this.muzzle.setVisible(armed && this.recoil > 0.35);
     this.reticle.clear();
+    this.gauge.clear();
     if (!armed) return;
     const { x, y, scale } = this.turretBase();
     const angle = Phaser.Math.Clamp(Math.atan2(aim.x - x, y - aim.y), -1.45, 1.45);
     this.recoil = Math.max(0, this.recoil - dt * 9);
     const back = this.recoil * 9 * scale;
     this.turret
-      .setTexture(gatling ? 'turret-gatling' : 'turret-pistol')
+      .setTexture(`turret-${launcher.aiming || launcher.flight ? 'rocket' : weapon}`)
       .setRotation(angle)
       .setPosition(x - Math.sin(angle) * back, y + Math.cos(angle) * back)
       .setScale(0.62 * scale);
     this.base.setPosition(x, y).setScale(0.5 * scale);
     const tip = this.muzzlePoint();
     this.muzzle.setPosition(tip.x, tip.y).setScale(0.42 * scale * (0.6 + this.recoil)).setRotation(this.recoil * 3);
-    this.drawReticle(aim, gatling, player.weaponLeft / CONFIG.gatlingSeconds, player.ledger.ammo === 0);
-  }
-
-  private drawReticle({ x, y }: { x: number; y: number }, gatling: boolean, left: number, empty: boolean): void {
-    const g = this.reticle;
-    const k = Math.max(this.layout.k, 0.7 * this.density);
-    const color = empty ? 0xff6b6b : gatling ? YELLOW : TEAL;
-    const [hw, hh] = gatling ? [62 * k, 24 * k] : [23 * k, 23 * k];
-    const tick = 9 * k;
-    // 先畫深色粗線再畫亮色細線，在任何背景上都看得清楚
-    for (const [width, c, alpha] of [[8 * k, 0x160a2c, 0.75], [4 * k, color, 1]] as const) {
-      g.lineStyle(width, c, alpha);
-      g.strokeRoundedRect(x - hw, y - hh, hw * 2, hh * 2, hh);
-      g.lineBetween(x, y - hh - tick, x, y - hh + tick);
-      g.lineBetween(x, y + hh - tick, x, y + hh + tick);
-      g.lineBetween(x - hw - tick, y, x - hw + tick, y);
-      g.lineBetween(x + hw - tick, y, x + hw + tick, y);
-    }
-    if (!gatling) {
-      g.fillStyle(color, 1).fillCircle(x, y, 3 * k);
-      return;
-    }
-    const [bw, bh, by] = [92 * k, 13 * k, y + hh + 18 * k];
-    g.fillStyle(0x160a2c, 0.9).fillRoundedRect(x - bw / 2, by, bw, bh, bh / 2);
-    const inner = Math.max(0, (bw - 6 * k) * left);
-    if (inner > bh) g.fillStyle(left < 0.25 ? 0xff5a3c : YELLOW, 1).fillRoundedRect(x - bw / 2 + 3 * k, by + 3 * k, inner, bh - 6 * k, (bh - 6 * k) / 2);
+    drawGauge(this.gauge, { x, y }, scale, launcher.charge / game.config.rocket.need, 0.5 + Math.sin(this.time.now * 0.012) / 2);
+    if (launcher.aiming || launcher.flight || game.boss.active) return;
+    drawReticle(this.reticle, aim, this.lineScale(), weapon, player.weaponLeft / game.config.special.seconds, player.ledger.ammo === 0);
   }
 
   private updateShake(dt: number): void {
@@ -324,9 +431,9 @@ export class StreetScene extends Phaser.Scene {
     this.onShake(Math.sin(this.time.now * 0.09) * power, Math.cos(this.time.now * 0.117) * power);
   }
 
-  private tracer(from: { x: number; y: number }, to: { x: number; y: number }, gatling: boolean): void {
+  private tracer(from: Point, to: Point, width: number): void {
     const { k } = this.layout;
-    const img = this.take('tracer').setDepth(DEPTH.tracer).setScale(k * (gatling ? 0.75 : 0.6)).setPosition(from.x, from.y);
+    const img = this.take('tracer').setDepth(DEPTH.tracer).setScale(k * width).setPosition(from.x, from.y);
     img.setRotation(Math.atan2(to.y - from.y, to.x - from.x) + Math.PI / 2);
     this.tweens.add({ targets: img, x: to.x, y: to.y, scaleX: k * 0.25, scaleY: k * 0.35, duration: 85, onComplete: () => this.give(img) });
   }
@@ -348,10 +455,10 @@ export class StreetScene extends Phaser.Scene {
   }
 
   private popTickets(tickets: number, x: number, y: number, s: number): void {
-    this.pop(tickets >= 4 ? 'pop-4' : 'pop-1', x, y, tickets >= 4 ? 0.9 : 0.62 + 0.2 * Math.min(1, s), tickets >= 4 ? 850 : 520);
+    this.pop(`pop-${Math.min(9, tickets)}`, x, y, tickets >= 4 ? 0.9 : 0.62 + 0.2 * Math.min(1, s), tickets >= 4 ? 850 : 520);
     const size = 0.42 * Math.max(this.layout.k, 0.7 * this.density);
     for (let i = 0; i < Math.min(tickets, 4); i++) {
-      const img = this.take('ticket').setDepth(DEPTH.pop + 1).setPosition(x + (i - (tickets - 1) / 2) * 40 * size, y + 40 * size).setScale(size);
+      const img = this.take('ticket').setDepth(DEPTH.pop + 1).setPosition(x + (i - (Math.min(tickets, 4) - 1) / 2) * 40 * size, y + 40 * size).setScale(size);
       this.tweens.add({
         targets: img, x: this.ticketGoal.x, y: this.ticketGoal.y, scale: size * 0.7, rotation: 5, delay: 120 + i * 60, duration: 430, ease: 'Cubic.In',
         onComplete: () => this.give(img),
@@ -367,7 +474,7 @@ export class StreetScene extends Phaser.Scene {
       const img = this.take(key).setDepth(DEPTH.fx + (key === 'smoke' ? 0 : 1)).setPosition(x, y).setRotation(angle);
       this.bits.push({
         img, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - spec.up * s, gravity: spec.gravity * s,
-        spin: key === 'plank' ? (Math.random() - 0.5) * 18 : 0, age: 0, life: spec.life * (0.7 + Math.random() * 0.5), from: spec.from * s, to: spec.to * s,
+        spin: key === 'plank' || key === 'pearl' ? (Math.random() - 0.5) * 18 : 0, age: 0, life: spec.life * (0.7 + Math.random() * 0.5), from: spec.from * s, to: spec.to * s,
       });
     }
   }
@@ -387,13 +494,14 @@ export class StreetScene extends Phaser.Scene {
     });
   }
 
-  private banner(key: string): void {
+  /** at：高度比例；room：最多占畫面多寬 */
+  private banner(key: string, at = 0.3, room = 0.7): void {
     const { width, height } = this.layout;
-    const img = this.take(key).setDepth(DEPTH.banner).setPosition(width / 2, height * 0.3);
-    const size = Math.min((width * 0.7) / img.width, 1.1 * this.layout.k + 0.2 * this.density);
+    const img = this.take(key).setDepth(DEPTH.banner).setPosition(width / 2, height * at);
+    const size = Math.min((width * room) / img.width, 1.1 * this.layout.k + 0.2 * this.density);
     img.setScale(size * 2.2).setAlpha(0);
     this.tweens.add({ targets: img, scale: size, alpha: 1, ease: 'Back.Out', duration: 260 });
-    this.tweens.add({ targets: img, alpha: 0, y: height * 0.25, delay: 900, duration: 260, onComplete: () => this.give(img) });
+    this.tweens.add({ targets: img, alpha: 0, y: height * (at - 0.05), delay: 900, duration: 260, onComplete: () => this.give(img) });
   }
 
   /** 重複利用圖片物件，避免一直建立和回收 */

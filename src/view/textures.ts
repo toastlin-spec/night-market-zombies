@@ -1,8 +1,10 @@
-import type { TargetKind } from '../config';
-import { CHARACTER_DEFS, drawCharacter, framesOf, INK, SKINS } from './characters';
+import type { TargetKind, WeaponKind } from '../config';
+import { CHARACTER_DEFS, drawBoss, drawCharacter, drawRocket, framesOf, INK, SKINS } from './characters';
 
 /** 角色貼圖：512 見方才能產生縮小版，遠處的角色才不會閃爍 */
 export const ART = { size: 512, scale: 1.38, footY: 470 };
+/** 魔王貼圖：原點在杯底中央 */
+export const BOSS_ART = { size: 1024, scale: 1.6, footY: 960 };
 export const FONT = `900 %px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif`;
 
 export type Art = Map<string, HTMLCanvasElement>;
@@ -17,8 +19,7 @@ function canvas(width: number, height: number, draw: (g: CanvasRenderingContext2
   return c;
 }
 
-async function rasterize(body: string): Promise<HTMLCanvasElement> {
-  const { size, scale, footY } = ART;
+async function rasterize(body: string, { size, scale, footY } = ART): Promise<HTMLCanvasElement> {
   const img = new Image();
   img.src =
     'data:image/svg+xml;charset=utf-8,' +
@@ -92,39 +93,45 @@ const ticket = () =>
   });
 
 /** 砲台：槍口朝上，轉軸在 (128, 200) */
-const turret = (gatling: boolean) =>
+const TURRETS: Record<WeaponKind | 'rocket', { barrels: [x: number, y: number, w: number, h: number, fill: string][]; half: number; body: string }> = {
+  pistol: { barrels: [[100, 26, 56, 130, '#27c4c0'], [92, 18, 72, 30, '#7ff0e4']], half: 66, body: '#1f8f9c' },
+  gatling: { barrels: [[44, 38, 40, 120, '#ffb52e'], [172, 38, 40, 120, '#ffb52e'], [106, 16, 44, 142, '#ffd95a']], half: 102, body: '#ff5a3c' },
+  shotgun: { barrels: [[66, 34, 58, 124, '#ff8f5a'], [132, 34, 58, 124, '#ff8f5a'], [56, 22, 144, 34, '#ffd0a8']], half: 92, body: '#b5432f' },
+  lightning: { barrels: [[108, 40, 40, 118, '#e9dcff'], [80, 60, 96, 20, '#a45cff'], [80, 94, 96, 20, '#a45cff']], half: 74, body: '#6a35c9' },
+  rocket: { barrels: [[74, 52, 108, 110, '#ff5a3c'], [62, 40, 132, 30, '#ffb52e']], half: 88, body: '#8a2740' },
+};
+const turret = ({ barrels, half, body }: (typeof TURRETS)[WeaponKind], orb: boolean) =>
   canvas(256, 256, (g) => {
     g.lineWidth = 10;
     g.lineJoin = 'round';
     g.strokeStyle = INK;
-    const barrel = (x: number, y: number, w: number, h: number, fill: string) => {
+    for (const [x, y, w, h, fill] of barrels) {
       g.beginPath();
       g.roundRect(x, y, w, h, 10);
       g.fillStyle = fill;
       g.fill();
       g.stroke();
-    };
-    if (gatling) {
-      barrel(44, 38, 40, 120, '#ffb52e');
-      barrel(172, 38, 40, 120, '#ffb52e');
-      barrel(106, 16, 44, 142, '#ffd95a');
-    } else {
-      barrel(100, 26, 56, 130, '#27c4c0');
-      barrel(92, 18, 72, 30, '#7ff0e4');
+    }
+    if (orb) {
+      g.beginPath();
+      g.arc(128, 34, 24, 0, Math.PI * 2);
+      g.fillStyle = '#ffe14a';
+      g.fill();
+      g.stroke();
     }
     g.beginPath();
-    g.moveTo(gatling ? 26 : 62, 128);
-    g.lineTo(gatling ? 230 : 194, 128);
+    g.moveTo(128 - half, 128);
+    g.lineTo(128 + half, 128);
     g.lineTo(178, 214);
     g.lineTo(78, 214);
     g.closePath();
-    g.fillStyle = gatling ? '#ff5a3c' : '#1f8f9c';
+    g.fillStyle = body;
     g.fill();
     g.stroke();
   });
 
-/** 砲台底座，蓋住槍身下緣 */
-const turretBase = () =>
+/** 砲台底座，蓋住槍身下緣；外圈由場景畫上火箭環的進度 */
+const turretBase = (rocket: HTMLCanvasElement) =>
   canvas(224, 224, (g) => {
     const disc = (r: number, fill: string) => {
       g.beginPath();
@@ -135,9 +142,7 @@ const turretBase = () =>
     disc(104, INK);
     disc(94, '#fff8e0');
     disc(82, INK);
-    star(g, 112, 116, 54, 25, 5);
-    g.fillStyle = '#ffd93b';
-    g.fill();
+    g.drawImage(rocket, 60, 60, 104, 104);
   });
 
 /** 所有貼圖在進入遊戲前一次畫好。 */
@@ -151,6 +156,8 @@ export async function createArt(): Promise<Art> {
       }
     });
   }
+  for (const hurt of [false, true]) jobs.push(rasterize(drawBoss(hurt), BOSS_ART).then((c) => art.set(hurt ? 'boss-hurt' : 'boss', c)));
+  jobs.push(rasterize(drawRocket(), { size: 256, scale: 1.25, footY: 138 }).then((c) => art.set('rocket', c)));
   await Promise.all(jobs);
 
   art.set('glow', radial(256, [[0, 'rgba(255,250,214,1)'], [0.3, 'rgba(255,214,80,.95)'], [0.6, 'rgba(255,138,20,.55)'], [1, 'rgba(255,90,0,0)']]));
@@ -195,14 +202,31 @@ export async function createArt(): Promise<Art> {
     }
   }));
   art.set('ticket', ticket());
-  art.set('turret-pistol', turret(false));
-  art.set('turret-gatling', turret(true));
-  art.set('base', turretBase());
+  for (const [name, spec] of Object.entries(TURRETS)) art.set(`turret-${name}`, turret(spec, name === 'lightning'));
+  art.set('base', turretBase(art.get('rocket')!));
+  art.set('pearl', canvas(64, 64, (g) => {
+    g.beginPath();
+    g.arc(32, 32, 26, 0, Math.PI * 2);
+    g.fillStyle = '#2a1512';
+    g.fill();
+    g.lineWidth = 5;
+    g.strokeStyle = '#8a5a3a';
+    g.stroke();
+    g.beginPath();
+    g.arc(23, 22, 6, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255,255,255,.7)';
+    g.fill();
+  }));
   art.set('value-gas', label('4', 64, '#ffd93b'));
-  art.set('pop-1', label('+1', 56, '#fff8e0'));
-  art.set('pop-4', label('+4', 88, '#ffd93b'));
+  art.set('value-fat', label('8', 76, '#ffd93b'));
+  for (let n = 1; n <= 9; n++) art.set(`pop-${n}`, n < 4 ? label(`+${n}`, 56, '#fff8e0') : label(`+${n}`, 80 + n * 3, '#ffd93b'));
   art.set('pop-ammo', label('+5 發', 60, '#ffc53d'));
   art.set('pop-gatling', label('機關槍！', 104, '#ffd93b'));
+  art.set('pop-shotgun', label('散彈槍！', 104, '#ff9d5a'));
+  art.set('pop-lightning', label('閃電槍！', 104, '#c79bff'));
+  art.set('pop-rocket', label('狂熱導彈！', 104, '#ff7a5c'));
+  art.set('pop-broken', label('擊破！', 128, '#ffd93b'));
+  art.set('pop-mission', label('任務完成 +10', 88, '#9dff8a'));
   art.set('pop-chain', label('連環爆！', 88, '#ff8f5a'));
   return art;
 }

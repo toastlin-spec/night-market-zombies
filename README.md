@@ -1,6 +1,6 @@
 # 夜市殭屍
 
-瀏覽器射擊街機遊戲。設計在 `docs/`，所有數值在 `src/config/index.ts`。
+瀏覽器射擊街機遊戲：掃射殭屍賺彩票，打破空投拿機關槍、散彈槍、閃電槍，集滿火箭環發射導彈，連點擊退珍奶魔王。設計在 `docs/`，所有數值在 `src/config/index.ts`。
 
 ```bash
 npm install
@@ -15,8 +15,9 @@ npm run build      # 打包到 dist/
 ```bash
 npx vite build --mode test --outDir testbuild && npx vite preview --outDir testbuild --port 4179
 node scripts/play.mjs http://localhost:4179/ shots
+# 只跑其中一組：最後加上 play 或 special
 ```
 
-- `src/core/`：規則，不認得畫面，可單獨測試
+- `src/core/`：規則，不認得畫面，可單獨測試（`rocket.ts` 導彈、`boss.ts` 魔王、`mission.ts` 任務）
 - `src/view/`：角色、街道、特效、計分板、音效
 - `src/input/`：滑鼠、觸控

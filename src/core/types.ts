@@ -54,8 +54,8 @@ export type GameEvent =
   | { type: 'coin'; player: number }
   | { type: 'escape'; id: number }
   | { type: 'aim'; player: number }
-  | ({ type: 'launch'; player: number } & Spot)
-  | ({ type: 'impact'; player: number } & Spot)
+  | { type: 'launch'; player: number; u: number; v: number }
+  | { type: 'impact'; player: number; u: number; v: number }
   | { type: 'boss'; stage: 'enter' | 'tap' | 'broken' | 'gone' }
   | { type: 'bossHit'; player: number; hits: number; tickets: number }
   | { type: 'mission'; player: number; tickets: number }

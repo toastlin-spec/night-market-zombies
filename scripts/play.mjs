@@ -1,8 +1,9 @@
-// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾>
+// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special]
+// 分兩組執行；頁面同時開太多會讓遊戲時間變慢，結果不準
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const { chromium, devices } = createRequire('/')('playwright');
-const [url, out] = process.argv.slice(2);
+const [url, out, only] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -58,8 +59,8 @@ async function desktop() {
     if (t) await page.mouse.move(t.x, t.y);
     const s = await state(page);
     if (s.ammo <= 5 && s.coins > 0) await page.keyboard.press('KeyC');
-    if (s.weapon === 'gatling' && was === 'pistol') guns++;
-    if (s.weapon === 'gatling' && shot < 3 && ++n % 14 === 5) await page.screenshot({ path: `${out}/d3-gatling${shot++}.png` });
+    if (s.weapon !== 'pistol' && was === 'pistol') guns++;
+    if (s.weapon !== 'pistol' && shot < 3 && ++n % 14 === 5) await page.screenshot({ path: `${out}/d3-weapon${shot++}.png` });
     was = s.weapon;
     await wait(60);
   }
@@ -67,7 +68,7 @@ async function desktop() {
   check('電腦：打得到怪並賺到彩票', s.tickets > 20, JSON.stringify(s));
   const objects = await page.evaluate(() => window.app.scene.children.length);
   check('電腦：畫面物件有重複利用', objects < 350, `${objects} 個`);
-  check('電腦：空投給了機關槍', guns >= 1, `${guns} 次`);
+  check('電腦：空投給了強力武器', guns >= 1, `${guns} 次`);
 
   await page.keyboard.press('KeyP');
   await page.mouse.up();
@@ -110,7 +111,7 @@ async function desktop() {
   await page.keyboard.press('Enter');
   await wait(200);
   const again = await state(page);
-  check('再玩一局：重新開始', again.mode === 'playing' && again.tickets === 0 && again.coins === 11 && again.ammo === 20, JSON.stringify(again));
+  check('再玩一局：重新開始', again.mode === 'playing' && again.tickets === 0 && again.coins === 9 && again.ammo === 20, JSON.stringify(again));
   check('電腦：沒有錯誤訊息', page.problems.length === 0, page.problems.join(' / '));
 }
 
@@ -146,10 +147,96 @@ async function phone(name, device) {
   await page.screenshot({ path: `${out}/${name}2-play.png` });
   const s3 = await state(page);
   check(`${name}：打得到怪`, s3.tickets > 5, JSON.stringify(s3));
+  await fill(page);
+  await until(page, () => window.app.game.players[0].launcher.aiming);
+  await wait(700);
+  await page.screenshot({ path: `${out}/${name}3-aim.png` });
   await touch('touchCancel', []);
-  await wait(100);
-  check(`${name}：手指被取消就停火`, !(await state(page)).trigger);
+  await wait(150);
+  check(`${name}：手指被取消就停火，導彈不會誤射`, !(await state(page)).trigger && (await special(page)).aiming);
+  await touch('touchStart', [finger]);
+  await wait(200);
+  await touch('touchEnd', []);
+  await wait(200);
+  check(`${name}：放開手指就發射`, !(await special(page)).aiming);
+  await until(page, () => !window.app.game.players[0].launcher.busy);
+  await page.evaluate(() => { window.app.game.boss.clock = 45; });
+  await until(page, () => window.app.game.boss.stage === 'tap');
+  // 兩根手指輪流點
+  const before = await special(page);
+  for (let i = 0; i < 3; i++) {
+    const one = { x: width * 0.3, y: height * 0.5, id: 1 };
+    const two = { x: width * 0.6, y: height * 0.5, id: 2 };
+    await touch('touchStart', [one]);
+    await touch('touchStart', [one, two]);
+    await touch('touchEnd', []);
+    await wait(60);
+  }
+  await wait(150);
+  const after = await special(page);
+  check(`${name}：兩指輪流點魔王都算`, after.hits - before.hits >= 6, `${after.hits - before.hits} 下`);
+  const clash = await page.evaluate(() => {
+    const box = (id) => document.getElementById(id).getBoundingClientRect();
+    const seen = (id) => getComputedStyle(document.getElementById(id)).visibility === 'visible';
+    const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const ids = ['mission', 'best', 'tools', 'boss', 'coin', 'panel'].filter(seen);
+    return ids.flatMap((a, i) => ids.slice(i + 1).filter((b) => hit(box(a), box(b))).map((b) => `${a}/${b}`));
+  });
+  check(`${name}：計分元件互不重疊`, clash.length === 0, clash.join(' '));
   check(`${name}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join(' / '));
+}
+
+/** 直接擺出導彈和魔王的狀況，用真的滑鼠與鍵盤操作 */
+const special = (page) => page.evaluate(() => {
+  const { game, mode } = window.app;
+  const p = game.players[0];
+  return { mode, aiming: p.launcher.aiming, flying: !!p.launcher.flight, charge: p.launcher.charge, stage: game.boss.stage, hits: game.boss.hits, coins: p.ledger.coins, ammo: p.ledger.ammo, tickets: p.ledger.tickets, first: game.targets[0]?.dist };
+});
+const until = (page, test) => page.waitForFunction(test, null, { timeout: 20000, polling: 30 });
+const fill = (page) => page.evaluate(() => { window.app.game.players[0].launcher.charge = 50; });
+
+async function specials() {
+  const page = await open({ viewport: { width: 1280, height: 720 } });
+  await page.click('#start');
+  await page.mouse.move(640, 360);
+  await page.mouse.down();
+  await wait(300);
+  await fill(page);
+  await until(page, () => window.app.game.players[0].launcher.aiming);
+  const a = await special(page);
+  await wait(700);
+  check('導彈：瞄準時不耗子彈', (await special(page)).ammo === a.ammo);
+  await page.keyboard.press('KeyP');
+  await page.mouse.up();
+  await page.click('#resume');
+  await wait(300);
+  const b = await special(page);
+  check('導彈：暫停時放開不會發射，回來仍在瞄準', b.aiming && !b.flying);
+  await page.mouse.move(640, 360);
+  await page.mouse.down();
+  await wait(250);
+  await page.mouse.up();
+  await until(page, () => window.app.game.players[0].launcher.flight);
+  await until(page, () => !window.app.game.players[0].launcher.flight);
+  const c = await special(page);
+  check('導彈：按住再放開就發射，炸到怪', !c.aiming && c.tickets > b.tickets, `彩票 ${b.tickets} 到 ${c.tickets}`);
+
+  await page.focus('#coin');
+  await page.evaluate(() => { window.app.game.boss.clock = 45; });
+  await until(page, () => window.app.game.boss.stage === 'tap');
+  const d = await special(page);
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('Space'); await wait(130); }
+  const e = await special(page);
+  check('魔王：空白鍵算點擊，不會誤投幣', e.hits >= 2 && e.coins === d.coins, `${e.hits} 下`);
+  for (let i = 0; i < 4; i++) { await page.mouse.click(300 + i * 90, 300); await wait(100); }
+  const f = await special(page);
+  check('魔王：點畫面任何地方都算，街道停住、不耗子彈', f.hits >= e.hits + 3 && f.ammo === d.ammo && f.first === d.first, `${f.hits} 下`);
+  await until(page, () => window.app.game.boss.stage === 'away');
+  check('魔王：時間到離場，街道繼續', (await special(page)).tickets >= c.tickets + 3);
+  const g = await special(page);
+  await wait(400);
+  check('魔王：結束後不會快轉', g.first - (await special(page)).first < 0.35);
+  check('導彈與魔王：沒有錯誤訊息', page.problems.length === 0, page.problems.join(' / '));
 }
 
 /** 固定空投位置，連續讀取顯示卡畫面：可見像素應該幾乎不變，才沒有漏畫 */
@@ -164,20 +251,20 @@ async function pixels() {
     await new Promise((r) => setTimeout(r, 1500));
     const c = document.createElement('canvas');
     const g = c.getContext('2d', { willReadFrequently: true });
-    [c.width, c.height] = [460, 235];
+    [c.width, c.height] = [460, 185];
     const out = [];
     for (let i = 0; i < 12; i++) {
       await new Promise((r) => setTimeout(r, 250));
-      const image = await new Promise((r) => scene.game.renderer.snapshotArea(400, 60, 460, 235, r));
+      const image = await new Promise((r) => scene.game.renderer.snapshotArea(400, 60, 460, 185, r));
       await image.decode();
-      g.clearRect(0, 0, 460, 235);
+      g.clearRect(0, 0, 460, 185);
       g.drawImage(image, 0, 0);
-      out.push(g.getImageData(0, 0, 460, 235).data.filter((v, k) => k % 4 === 3 && v > 200).length);
+      out.push(g.getImageData(0, 0, 460, 185).data.filter((v, k) => k % 4 === 3 && v > 200).length);
     }
     return out;
   });
   const [low, high] = [Math.min(...counts), Math.max(...counts)];
-  check('畫面沒有漏畫', low > 15000 && low / high > 0.97, `${low} 到 ${high} 像素`);
+  check('畫面沒有漏畫', low > 12000 && low / high > 0.97, `${low} 到 ${high} 像素`);
 }
 
 async function blocked() {
@@ -193,7 +280,14 @@ async function blocked() {
   check('不能存資料時仍可遊玩', (await state(page)).mode === 'playing' && problems.length === 0, problems.join(' / '));
 }
 
-await Promise.all([desktop(), phone('直式', 'iPhone 13'), phone('橫式', 'iPhone 13 landscape'), blocked(), pixels()].map((p) => p.catch((e) => check('執行中斷', false, e.message))));
+const groups = {
+  play: [desktop, () => phone('直式', 'iPhone 13'), () => phone('橫式', 'iPhone 13 landscape')],
+  special: [specials, pixels, blocked],
+};
+for (const [name, jobs] of Object.entries(groups)) {
+  if (only && only !== name) continue;
+  await Promise.all(jobs.map((job) => job().catch((e) => check('執行中斷', false, e.message))));
+}
 await browser.close();
 console.log(failed ? `${failed} 項失敗` : '全部通過');
 process.exit(failed ? 1 : 0);

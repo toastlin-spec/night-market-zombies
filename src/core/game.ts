@@ -1,6 +1,6 @@
 import { CONFIG, type GameConfig, type MonsterKind, type SpecialWeapon, type TargetKind, type WeaponKind } from '../config';
 import { Boss } from './boss';
-import { isMonster, pickTarget, within } from './geometry';
+import { inCircle, isMonster, pickTarget, within } from './geometry';
 import { Ledger } from './ledger';
 import { Mission } from './mission';
 import { createRng, type Rng } from './rng';
@@ -247,16 +247,16 @@ export class Game {
 
   private updateAim(player: Player, input: PlayerInput | undefined): void {
     player.sinceShot += DT;
-    const spot = player.launcher.aim(input, DT);
-    if (spot) this.events.push({ type: 'launch', player: player.index, ...spot });
+    const at = player.launcher.aim(input, DT);
+    if (at) this.events.push({ type: 'launch', player: player.index, ...at });
   }
 
   private updateFlight(player: Player): void {
-    const spot = player.launcher.fly(DT);
-    if (!spot) return;
-    this.events.push({ type: 'impact', player: player.index, ...spot });
+    const at = player.launcher.fly(DT);
+    if (!at) return;
+    this.events.push({ type: 'impact', player: player.index, ...at });
     const { radius, damage } = this.config.rocket;
-    for (const t of within(this.targets, spot, radius, this.config.street.depthScale)) this.damage(player, t, damage, true);
+    for (const t of inCircle(this.targets, at.u, at.v, radius)) this.damage(player, t, damage, true);
   }
 
   private updateWeapon(player: Player): void {

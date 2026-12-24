@@ -67,8 +67,8 @@ export const CONFIG = {
 
   explosion: { damage: 4, radius: 320, delay: 0.15 },
 
-  /** 狂熱導彈：need 是充滿所需彩票，guard 是剛切換時放開不算的秒數 */
-  rocket: { need: 50, aimSeconds: 5, guard: 0.5, flight: 0.9, radius: 450, damage: 16 },
+  /** 狂熱導彈：need 是充滿所需彩票，guard 是剛切換時放開不算的秒數，radius 是準星平面上的圈（畫面高 720 時的像素） */
+  rocket: { need: 50, aimSeconds: 5, guard: 0.5, flight: 0.9, radius: 80, damage: 16 },
 
   /** 珍奶魔王。every 是射擊秒數，停火超過 idleAfter 秒就不累積；holdRate 是按住不放時每秒算幾下 */
   boss: {

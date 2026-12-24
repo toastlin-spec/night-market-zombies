@@ -1,5 +1,5 @@
 import type { Game, Player } from './game';
-import { isMonster, project, rectOf, WAIST, within } from './geometry';
+import { inCircle, isMonster, project, rectOf, WAIST } from './geometry';
 import { createRng, type Rng } from './rng';
 import type { PlayerInput, Target } from './types';
 
@@ -32,15 +32,15 @@ export class Bot {
 
   /** 怪最密集的地方 */
   private crowd(game: Game): Aim {
-    const { rocket, street } = game.config;
-    let best: Target | undefined;
+    let best: Aim | undefined;
     let most = 0;
     for (const t of game.targets) {
       if (!isMonster(t.kind)) continue;
-      const n = within(game.targets, t, rocket.radius, street.depthScale).length;
-      if (n > most) [best, most] = [t, n];
+      const { u, v } = project(t.x, t.dist, WAIST);
+      const n = inCircle(game.targets, u, v, game.config.rocket.radius).length;
+      if (n > most) [best, most] = [{ u, v }, n];
     }
-    return best ? project(best.x, best.dist, WAIST) : this.aim;
+    return best ?? this.aim;
   }
 
   private choose(targets: readonly Target[]): Aim {

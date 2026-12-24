@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>夜市殭屍</title>
-<meta name="claude:search" content="夜市殭屍是一款在瀏覽器玩的單人射擊街機遊戲。玩家在台灣夜市街道上掃射迎面走來的卡通殭屍，賺取虛擬彩票，打破箱子和空投可以拿到機關槍。畫面有紅燈籠、攤販招牌和霓虹紫夜空，可用滑鼠或觸控遊玩。">
+<meta name="claude:search" content="夜市殭屍是一款在瀏覽器玩的單人射擊街機遊戲。玩家在台灣夜市街道上掃射迎面走來的卡通殭屍，賺取虛擬彩票，打破箱子和空投可以拿到機關槍、散彈槍或閃電槍，集滿彩票能發射導彈，還要連點擊退珍奶魔王。畫面有紅燈籠、攤販招牌和霓虹紫夜空，可用滑鼠或觸控遊玩。">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#160a2c">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,6 +17,10 @@
 </div>
 
 <div id="hud" hidden>
+  <div class="plate" id="mission">
+    <p>收集任務 <em><span class="reward">獎 10 張</span><span class="finish">完成！</span></em></p>
+    <div id="mission-items"></div>
+  </div>
   <div class="plate" id="best">最佳紀錄 <b id="best-value">0</b></div>
   <div id="tools">
     <button id="mute" type="button" aria-label="關閉聲音" aria-pressed="false">
@@ -27,6 +31,11 @@
     </button>
   </div>
   <p id="hint" role="status"></p>
+  <div id="boss" hidden>
+    <b id="boss-title"></b>
+    <div class="meter"><i id="boss-bar"></i></div>
+    <p><span id="boss-count"></span><span id="boss-time"></span></p>
+  </div>
   <div id="panel">
     <div class="plate" id="ammo"><svg viewBox="0 0 20 40" aria-hidden="true"><path d="M2 32V14Q2 3 10 1 18 3 18 14V32Z" fill="#ffc53d"/><path d="M1 32h18v7H1Z" fill="#d98e1f"/></svg><b id="ammo-value">0</b><span class="sr">發子彈</span></div>
     <div class="plate" id="tickets"><b id="ticket-value">0</b><span class="sr">張彩票</span><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M2 2H46V11a5 5 0 0 0 0 10V30H2V21a5 5 0 0 0 0-10Z" fill="#7fe3ff"/><path d="M24 7l3 6 6 1-4.5 4.5 1 6.5-5.5-3-5.5 3 1-6.5L15 14l6-1Z" fill="#fff"/></svg></div>
@@ -37,7 +46,7 @@
 <div id="menu">
   <section id="title">
     <h1><span>夜</span><span>市</span><span>殭</span><span>屍</span></h1>
-    <p>按住連發，打破箱子拿機關槍，<br>把彩票通通贏回家。</p>
+    <p>按住連發，打破空投拿強力武器，<br>把彩票通通贏回家。</p>
     <button class="go" id="start" type="button" disabled>準備中</button>
     <p class="keys">C 投幣　M 靜音　P 暫停</p>
   </section>

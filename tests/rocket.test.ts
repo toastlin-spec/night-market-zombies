@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { Game } from '../src/core/game';
-import { landing, project } from '../src/core/geometry';
 import { at, fire, idle, of, p, quiet, run } from './helpers';
 
 const R = CONFIG.rocket;
-/** 對準街道上某一點的怪 */
-const aimAt = (x: number, dist: number) => ({ u: x / dist, v: (470 - 135) / dist });
 /** 火箭環剛滿、進入瞄準的一局 */
 const aiming = (over = {}) => {
   const g = new Game({ seed: 1, config: quiet(over) });
@@ -75,21 +72,35 @@ describe('瞄準導彈', () => {
 });
 
 describe('導彈爆炸', () => {
-  it('0.9 秒後炸倒半徑 450 內的怪，不碰箱子和空投，也不替下一發充能', () => {
+  it('0.9 秒後，碰到圈的怪不分遠近全倒；圈外、箱子和空投不受影響，也不替下一發充能', () => {
     const g = aiming();
     run(g, 0.6, idle);
-    const fat = g.spawn('fat', { x: 0, dist: 2 });
-    const gas = g.spawn('gas', { x: 300, dist: 2 });
+    // 圈心對準街道中央，圈的邊緣剛好碰到或碰不到
+    const v = 180;
+    const nearFat = g.spawn('fat', { x: 0, dist: 1.6 });
+    const farOffice = g.spawn('office', { x: 0, dist: 3 });
+    const edge = g.spawn('office', { x: (R.radius + 20) * 2, dist: 2 });
+    const outside = g.spawn('office', { x: -(R.radius + 60) * 2, dist: 2 });
     const box = g.spawn('crate', { x: 60, dist: 2 });
     const drop = g.spawn('airdrop', { x: 60, y: 200, dist: 2 });
-    const chained = g.spawn('office', { x: 560, dist: 2 });
-    const far = g.spawn('office', { x: -470, dist: 2 });
-    g.step([{ ...idle, ...aimAt(0, 2), released: true }]);
+    g.step([{ ...idle, u: 0, v, released: true }]);
     expect(of(run(g, 0.8, idle), 'impact')).toHaveLength(0);
-    const ev = run(g, 0.5, idle);
-    expect(of(ev, 'impact')).toHaveLength(1);
-    expect(of(ev, 'kill').map((e) => e.id).sort()).toEqual([fat.id, gas.id, chained.id].sort());
-    expect(g.targets).toEqual(expect.arrayContaining([box, drop, far]));
+    const ev = run(g, 0.2, idle);
+    expect(of(ev, 'impact')).toEqual([{ type: 'impact', player: 0, u: 0, v }]);
+    expect(of(ev, 'kill').map((e) => e.id).sort()).toEqual([nearFat.id, farOffice.id, edge.id].sort());
+    expect(g.targets).toEqual(expect.arrayContaining([box, drop, outside]));
+    expect(p(g).launcher.charge).toBe(0);
+  });
+
+  it('導彈引爆的瓦斯桶也不替下一發充能', () => {
+    const g = aiming();
+    run(g, 0.6, idle);
+    g.spawn('gas', { x: 0, dist: 2 });
+    const chained = g.spawn('office', { x: 300, dist: 2 });
+    g.step([{ ...idle, u: -R.radius, v: 180, released: true }]);
+    const ev = run(g, 1.3, idle);
+    expect(of(ev, 'explode')).toHaveLength(1);
+    expect(of(ev, 'kill').map((e) => e.id)).toContain(chained.id);
     expect(p(g).launcher.charge).toBe(0);
   });
 
@@ -104,20 +115,5 @@ describe('導彈爆炸', () => {
     expect(g.phase).toBe('playing');
     run(g, 1.5, idle);
     expect(g.phase).toBe('over');
-  });
-});
-
-describe('落點', () => {
-  it('瞄準怪的腰部，落點就在那隻怪身上', () => {
-    const { u, v } = project(200, 2.4, 135);
-    const spot = landing(u, v, CONFIG.street);
-    expect(spot.x).toBeCloseTo(200);
-    expect(spot.dist).toBeCloseTo(2.4);
-  });
-
-  it('瞄準天空或畫面底部時，落點仍在街道範圍內', () => {
-    expect(landing(0, -300, CONFIG.street).dist).toBe(CONFIG.street.far);
-    expect(landing(0, 5000, CONFIG.street).dist).toBe(CONFIG.street.near);
-    expect(Math.abs(landing(900, -300, CONFIG.street).x)).toBeLessThanOrEqual(CONFIG.street.halfWidth);
   });
 });
