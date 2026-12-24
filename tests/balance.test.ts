@@ -10,7 +10,15 @@ describe('平衡', () => {
     expect(r.guns).toBeLessThan(5);
     expect(r.rockets).toBeGreaterThan(2);
     expect(r.rockets).toBeLessThan(4);
+    expect(r.reached).toBeGreaterThan(0.8);
+    expect(r.winRate).toBeGreaterThan(0.25);
+    expect(r.winRate).toBeLessThan(0.55);
+    expect(r.allyTickets).toBeLessThan(r.tickets / 4);
     for (const gun of ['gatling', 'shotgun', 'lightning'] as const) expect(r.rate[gun] / r.rate.pistol).toBeGreaterThan(1.7);
+  });
+
+  it('新手多半也遇得到大獎', () => {
+    expect(simulate(0.45, 200).reached).toBeGreaterThan(0.5);
   });
 
   it('高手也不會無限玩下去', () => {

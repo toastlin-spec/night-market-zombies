@@ -1,12 +1,13 @@
 import type { Game, Player } from './game';
-import { inCircle, isMonster, project, rectOf, WAIST } from './geometry';
+import { centerOf, inCircle, isMonster, project, WAIST } from './geometry';
 import { createRng, type Rng } from './rng';
-import type { PlayerInput, Target } from './types';
+import type { Aim, PlayerInput, Target } from './types';
 
-type Aim = Pick<PlayerInput, 'u' | 'v'>;
 /** 導彈瞄準幾秒後發射、每秒連點魔王幾下 */
 const ROCKET_SECONDS = 2;
 const TAPS_PER_SECOND = 6;
+/** 射氣球時各排的命中率倍數：下排大、上排小又會動 */
+const BALLOON_EASE = [1.3, 1, 0.6];
 
 /** 模擬玩家：每次射擊有 accuracy 的機率瞄準目標中心，否則打空。 */
 export class Bot {
@@ -22,12 +23,21 @@ export class Bot {
     if (game.boss.active) {
       return { ...this.aim, trigger: false, coin, taps: this.rng() < TAPS_PER_SECOND / 60 ? 1 : 0 };
     }
+    if (game.jackpot.active) {
+      if (player.cooldown <= 1) this.aim = this.balloon(game);
+      return { ...this.aim, trigger: true, coin };
+    }
     if (player.launcher.aiming) {
       const released = player.launcher.aimLeft < game.config.rocket.aimSeconds - ROCKET_SECONDS;
       return { ...(released ? this.crowd(game) : this.aim), trigger: true, coin, released };
     }
     if (player.cooldown <= 1) this.aim = this.choose(game.targets);
     return { ...this.aim, trigger: this.rng() < 0.85, coin };
+  }
+
+  private balloon({ jackpot }: Game): Aim {
+    const next = jackpot.balloons.find((b) => !b.popped);
+    return next && this.rng() < this.accuracy * BALLOON_EASE[next.row]! ? jackpot.spot(next) : { u: 0, v: -400 };
   }
 
   /** 怪最密集的地方 */
@@ -53,8 +63,6 @@ export class Bot {
       const s = (t.kind === 'airdrop' ? 100 : t.kind === 'crate' ? 1 : 0) - t.dist;
       if (s > score) [best, score] = [t, s];
     }
-    if (!best) return miss;
-    const r = rectOf(best);
-    return { u: (r.left + r.right) / 2, v: (r.top + r.bottom) / 2 };
+    return best ? centerOf(best) : miss;
   }
 }

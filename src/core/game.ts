@@ -1,11 +1,13 @@
+import { Ally } from './ally';
 import { CONFIG, type GameConfig, type MonsterKind, type SpecialWeapon, type TargetKind, type WeaponKind } from '../config';
 import { Boss } from './boss';
 import { inCircle, isMonster, pickTarget, within } from './geometry';
+import { Jackpot } from './jackpot';
 import { Ledger } from './ledger';
 import { Mission } from './mission';
 import { createRng, type Rng } from './rng';
 import { Launcher } from './rocket';
-import type { CrateReward, GameEvent, PlayerInput, Target } from './types';
+import type { Aim, CrateReward, GameEvent, PlayerInput, Target } from './types';
 
 export const TICKS_PER_SECOND = 60;
 export const SPECIAL_WEAPONS: readonly SpecialWeapon[] = ['gatling', 'shotgun', 'lightning'];
@@ -13,6 +15,9 @@ const DT = 1 / TICKS_PER_SECOND;
 
 export interface Player {
   readonly index: number;
+  /** 只有隊友的座位才有 */
+  readonly ally: Ally | undefined;
+  aim: Aim;
   readonly ledger: Ledger;
   readonly launcher: Launcher;
   readonly mission: Mission;
@@ -21,7 +26,7 @@ export interface Player {
   weaponLeft: number;
   /** 還要幾格才能再射擊 */
   cooldown: number;
-  /** 還有幾秒不能開槍（魔王剛離場） */
+  /** 還有幾秒不能開槍（魔王或挑戰剛結束） */
   lock: number;
   /** 距離上次開槍幾秒 */
   sinceShot: number;
@@ -41,7 +46,10 @@ interface Blast {
 export class Game {
   readonly config: GameConfig;
   readonly players: Player[] = [];
+  /** 真人；補給、魔王、結束條件都只看他們 */
+  readonly humans: readonly Player[];
   readonly boss: Boss;
+  readonly jackpot: Jackpot;
   targets: Target[] = [];
   phase: 'playing' | 'over' = 'playing';
   time = 0;
@@ -51,25 +59,35 @@ export class Game {
   private blasts: Blast[] = [];
   private nextId = 1;
   private spawnIn = 0;
+  /** 還要再開槍幾秒才有下一個補給 */
+  private crateIn: number;
   private airdropIn: number;
   private overIn: number;
 
-  constructor(opts: { seed: number; config?: GameConfig; playerCount?: number }) {
+  constructor(opts: { seed: number; config?: GameConfig; playerCount?: number; allies?: number }) {
     this.config = opts.config ?? CONFIG;
     this.rng = createRng(opts.seed);
     this.boss = new Boss(this.config);
+    this.jackpot = new Jackpot(this.config, this.rng);
+    this.crateIn = this.rollCrateGap();
     this.airdropIn = this.config.airdrop.every;
     this.overIn = this.config.overDelay;
-    for (let index = 0; index < (opts.playerCount ?? 1); index++) {
+    const people = opts.playerCount ?? 1;
+    const seats = this.config.ally.seats.slice(0, opts.allies ?? 0);
+    for (let index = 0; index < people + seats.length; index++) {
+      const seat = seats[index - people];
       const player: Player = {
-        index, ledger: new Ledger(), launcher: new Launcher(this.config), mission: new Mission(this.config, this.rng),
+        index, ally: seat && new Ally(this.config, seat, this.rng), aim: { u: 0, v: 100 }, ledger: new Ledger(), launcher: new Launcher(this.config), mission: new Mission(this.config, this.rng),
         weapon: 'pistol', weaponLeft: 0, cooldown: 0, lock: 0, sinceShot: Infinity,
       };
-      player.ledger.add('coins', 'start', this.config.coins);
       this.players.push(player);
+      if (seat) continue;
+      player.ledger.add('coins', 'start', this.config.coins);
       this.insertCoin(player);
     }
+    this.humans = this.players.slice(0, people);
     for (let i = 0; i < this.config.prefillSeconds * TICKS_PER_SECOND; i++) {
+      this.crateIn -= DT;
       this.updateSpawns();
       this.updateTargets();
     }
@@ -79,17 +97,19 @@ export class Game {
   step(inputs: readonly PlayerInput[]): void {
     if (this.phase === 'over') return;
     this.time += DT;
-    for (const player of this.players) if (inputs[player.index]?.coin) this.insertCoin(player);
-    // 魔王在場時整條街停住
-    if (this.boss.active) {
-      this.updateBoss(inputs);
-      return;
+    for (const player of this.humans) {
+      const input = inputs[player.index];
+      if (!input) continue;
+      player.aim = { u: input.u, v: input.v };
+      if (input.coin) this.insertCoin(player);
     }
+    // 魔王或挑戰進行時整條街停住
+    if (this.boss.active) return this.updateBoss(inputs);
+    if (this.jackpot.active) return this.updateJackpot(inputs);
     this.updateSpawns();
-    this.updateAirdrop();
     this.updateTargets();
     for (const player of this.players) {
-      const input = inputs[player.index];
+      const input = player.ally ? player.ally.input(this, player) : inputs[player.index];
       player.mission.tick(DT);
       if (player.launcher.aiming) this.updateAim(player, input);
       else {
@@ -164,17 +184,19 @@ export class Game {
     this.spawnIn -= DT;
     if (this.spawnIn <= 0 && this.groundCount() < spawn.cap) {
       this.spawnIn = spawn.every;
-      const kind = this.rollKind();
-      this.spawn(kind, kind !== 'crate' && this.rng() < this.config.side.chance ? { from: 'side' } : {});
+      if (this.crateIn <= 0) {
+        this.crateIn += this.rollCrateGap();
+        this.spawn('crate');
+      } else this.spawn(this.rollKind(), this.rng() < this.config.side.chance ? { from: 'side' } : {});
     }
-  }
-
-  private updateAirdrop(): void {
-    this.airdropIn -= DT;
     if (this.airdropIn <= 1e-9) {
       this.airdropIn += this.config.airdrop.every;
       this.spawn('airdrop');
     }
+  }
+
+  private rollCrateGap(): number {
+    return this.config.crate.every * (0.5 + this.rng());
   }
 
   private groundCount(): number {
@@ -183,8 +205,8 @@ export class Game {
     return n;
   }
 
-  private rollKind(): MonsterKind | 'crate' {
-    const entries = Object.entries(this.config.spawn.weights) as [MonsterKind | 'crate', number][];
+  private rollKind(): MonsterKind {
+    const entries = Object.entries(this.config.spawn.weights) as [MonsterKind, number][];
     let roll = this.rng() * entries.reduce((sum, [, w]) => sum + w, 0);
     for (const [kind, weight] of entries) {
       roll -= weight;
@@ -217,7 +239,7 @@ export class Game {
   private updateBoss(inputs: readonly PlayerInput[]): void {
     const { boss } = this;
     if (boss.stage === 'tap') {
-      for (const player of this.players) {
+      for (const player of this.humans) {
         for (let n = boss.strikes(inputs[player.index], DT); n > 0 && boss.active; n--) {
           const tickets = boss.hit();
           if (tickets) player.ledger.add('tickets', 'boss', tickets);
@@ -228,19 +250,62 @@ export class Game {
     const stage = boss.active ? boss.tick(DT) : 'broken';
     if (!stage) return;
     this.events.push({ type: 'boss', stage });
+    if (stage === 'broken') this.lightLamp(this.humans[0]!);
     // 剛才還在連點，先停一下才不會浪費子彈
-    if (stage !== 'tap') for (const player of this.players) player.lock = this.config.boss.restSeconds;
+    if (stage !== 'tap') this.rest(this.config.boss.restSeconds);
   }
 
-  /** 火箭環滿了就瞄準；魔王要等所有導彈處理完。 */
+  private updateJackpot(inputs: readonly PlayerInput[]): void {
+    const { jackpot } = this;
+    let stage = jackpot.tick(DT);
+    if (jackpot.stage === 'shoot') {
+      for (const player of this.humans) {
+        const input = inputs[player.index];
+        if (player.cooldown > 0) player.cooldown--;
+        if (!input?.trigger || player.cooldown > 0 || jackpot.full) continue;
+        player.cooldown = Math.round(TICKS_PER_SECOND / this.config.jackpot.rate);
+        const { u, v } = input;
+        this.events.push({ type: 'shot', player: player.index, weapon: 'pistol', bullets: [{ u, v }] });
+        const index = jackpot.shoot(input);
+        if (index === undefined) continue;
+        player.ledger.add('tickets', 'balloon', 1);
+        this.events.push({ type: 'pop', player: player.index, index, u, v });
+        if (!jackpot.full) continue;
+        const tickets = jackpot.win();
+        player.ledger.add('tickets', 'jackpot', tickets);
+        this.events.push({ type: 'jackpot', stage: 'won', tickets });
+        this.rest(this.config.jackpot.restSeconds);
+        return;
+      }
+    }
+    if (!stage) return;
+    this.events.push({ type: 'jackpot', stage, tickets: 0 });
+    if (stage === 'gone') this.rest(this.config.jackpot.restSeconds);
+  }
+
+  /** 暫時不能開槍 */
+  private rest(seconds: number): void {
+    for (const player of this.players) player.lock = seconds;
+  }
+
+  private lightLamp(player: Player): void {
+    if (this.jackpot.light()) this.events.push({ type: 'lamp', player: player.index, lamps: this.jackpot.lamps });
+  }
+
+  /** 火箭環滿了就瞄準；其次是大獎挑戰，最後才是魔王。一次只進行一件。 */
   private startSpecials(): void {
-    for (const { index, launcher } of this.players) {
+    for (const { index, launcher } of this.humans) {
       if (!launcher.ready) continue;
       launcher.begin();
       this.events.push({ type: 'aim', player: index });
     }
-    if (this.players.some((p) => p.sinceShot < this.config.boss.idleAfter)) this.boss.clock += DT;
-    if (!this.boss.due || this.players.some((p) => p.launcher.busy)) return;
+    if (this.humans.some((p) => p.sinceShot < this.config.boss.idleAfter)) this.boss.clock += DT;
+    if (this.humans.some((p) => p.launcher.busy)) return;
+    if (this.jackpot.ready) {
+      if (this.jackpot.wait(DT)) this.events.push({ type: 'jackpot', stage: 'enter', tickets: 0 });
+      return;
+    }
+    if (!this.boss.due) return;
     this.boss.begin();
     this.events.push({ type: 'boss', stage: 'enter' });
   }
@@ -256,7 +321,9 @@ export class Game {
     if (!at) return;
     this.events.push({ type: 'impact', player: player.index, ...at });
     const { radius, damage } = this.config.rocket;
-    for (const t of inCircle(this.targets, at.u, at.v, radius)) this.damage(player, t, damage, true);
+    const caught = inCircle(this.targets, at.u, at.v, radius);
+    for (const t of caught) this.damage(player, t, damage, true);
+    if (caught.length >= this.config.jackpot.rocketKills) this.lightLamp(player);
   }
 
   private updateWeapon(player: Player): void {
@@ -278,9 +345,13 @@ export class Game {
     const { weapon } = player;
     const spec = this.config.weapons[weapon];
     player.cooldown = Math.round(TICKS_PER_SECOND / spec.rate);
-    if (!player.ledger.spend('ammo', 'shot', 1)) {
-      this.events.push({ type: 'empty', player: player.index });
-      return;
+    if (!player.ally) {
+      if (!player.ledger.spend('ammo', 'shot', 1)) {
+        this.events.push({ type: 'empty', player: player.index });
+        return;
+      }
+      this.crateIn -= 1 / spec.rate;
+      this.airdropIn -= 1 / spec.rate;
     }
     player.sinceShot = 0;
     // 先發出射擊事件，畫面才會先看到子彈、再看到擊中
@@ -307,7 +378,8 @@ export class Game {
 
   private damage(player: Player, target: Target, amount: number, byRocket = false): void {
     target.hp -= amount;
-    this.events.push({ type: 'hit', id: target.id, damage: amount });
+    if (!player.ally) target.claimed = this.time;
+    this.events.push({ type: 'hit', player: player.index, id: target.id, damage: amount });
     if (target.hp > 0) return;
     this.remove(target);
     const { id, kind, x, y, dist } = target;
@@ -322,13 +394,15 @@ export class Game {
     const { tickets } = this.config.monsters[kind];
     player.ledger.add('tickets', kind, tickets);
     this.events.push({ type: 'kill', player: player.index, id, kind, tickets, x, y, dist });
-    if (!byRocket) player.launcher.add(tickets);
-    if (player.mission.count(kind)) {
-      const bonus = this.config.mission.tickets;
-      player.ledger.add('tickets', 'mission', bonus);
-      this.events.push({ type: 'mission', player: player.index, tickets: bonus });
-    }
+    this.jackpot.grow();
     if (kind === 'gas') this.blasts.push({ player, byRocket, x, y, dist, left: this.config.explosion.delay });
+    if (player.ally) return;
+    if (!byRocket) player.launcher.add(tickets);
+    if (!player.mission.count(kind)) return;
+    const bonus = this.config.mission.tickets;
+    player.ledger.add('tickets', 'mission', bonus);
+    this.events.push({ type: 'mission', player: player.index, tickets: bonus });
+    this.lightLamp(player);
   }
 
   private updateBlasts(): void {
@@ -349,8 +423,8 @@ export class Game {
 
   private updateOver(): void {
     const spent =
-      this.blasts.length === 0 && !this.boss.active &&
-      this.players.every((p) => p.ledger.ammo === 0 && p.ledger.coins === 0 && !p.launcher.busy);
+      this.blasts.length === 0 && !this.boss.active && !this.jackpot.active && !this.jackpot.ready &&
+      this.humans.every((p) => p.ledger.ammo === 0 && p.ledger.coins === 0 && !p.launcher.busy);
     if (!spent) {
       this.overIn = this.config.overDelay;
       return;

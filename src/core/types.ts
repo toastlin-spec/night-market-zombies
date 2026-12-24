@@ -17,12 +17,18 @@ export interface Target {
   age: number;
   /** 外觀變化，0 到 1，不影響規則 */
   readonly look: number;
+  /** 真人上次打中的時間，隊友會避開 */
+  claimed?: number;
 }
 
-export interface PlayerInput {
-  /** 準星位置，以消失點為原點 */
+/** 準星平面上的一點 */
+export interface Aim {
   u: number;
   v: number;
+}
+
+/** u、v 是準星位置，以消失點為原點 */
+export interface PlayerInput extends Aim {
   trigger: boolean;
   /** 這一格是否按下投幣 */
   coin: boolean;
@@ -45,7 +51,7 @@ export type GameEvent =
   | ({ type: 'spawn'; id: number; kind: TargetKind } & Spot)
   | { type: 'shot'; player: number; weapon: WeaponKind; bullets: { u: number; v: number; hit?: number }[] }
   | { type: 'empty'; player: number }
-  | { type: 'hit'; id: number; damage: number }
+  | { type: 'hit'; player: number; id: number; damage: number }
   | { type: 'chain'; from: Spot; to: Spot[] }
   | ({ type: 'kill'; player: number; id: number; kind: MonsterKind; tickets: number } & Spot)
   | ({ type: 'explode' } & Spot)
@@ -54,9 +60,12 @@ export type GameEvent =
   | { type: 'coin'; player: number }
   | { type: 'escape'; id: number }
   | { type: 'aim'; player: number }
-  | { type: 'launch'; player: number; u: number; v: number }
-  | { type: 'impact'; player: number; u: number; v: number }
+  | ({ type: 'launch'; player: number } & Aim)
+  | ({ type: 'impact'; player: number } & Aim)
   | { type: 'boss'; stage: 'enter' | 'tap' | 'broken' | 'gone' }
   | { type: 'bossHit'; player: number; hits: number; tickets: number }
   | { type: 'mission'; player: number; tickets: number }
+  | { type: 'lamp'; player: number; lamps: number }
+  | { type: 'jackpot'; stage: 'enter' | 'shoot' | 'won' | 'gone'; tickets: number }
+  | ({ type: 'pop'; player: number; index: number } & Aim)
   | { type: 'over' };

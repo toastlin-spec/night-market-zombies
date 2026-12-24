@@ -10,6 +10,7 @@ for (const [name, accuracy] of levels) {
   console.log(
     `${name}（${games} 局）｜一局 ${f(r.seconds)} 秒（${f(r.shortest)}-${f(r.longest)}）｜彩票 ${f(r.tickets)}｜` +
       `武器 ${f(r.guns, 1)} 次｜導彈 ${f(r.rockets, 1)} 次，每發 ${f(r.perRocket)} 張｜魔王 ${f(r.bosses, 1)} 次，每次 ${f(r.perBoss)} 張｜任務 ${f(r.missions, 1)} 個｜` +
+      `挑戰 ${f(r.challenges, 1)} 次（${f(r.reached * 100)}% 的局遇到），全破 ${f(r.winRate * 100)}%，每局大獎 ${f(r.jackpotTickets)} 張｜隊友各 ${f(r.allyTickets)} 張｜` +
       `每秒彩票 普通槍 ${f(r.rate.pistol, 2)}、機關槍 ${f(r.rate.gatling, 2)}、散彈槍 ${f(r.rate.shotgun, 2)}、閃電槍 ${f(r.rate.lightning, 2)}`,
   );
 }

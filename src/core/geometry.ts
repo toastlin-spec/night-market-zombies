@@ -1,5 +1,5 @@
 import type { MonsterKind, TargetKind } from '../config';
-import type { Spot, Target } from './types';
+import type { Aim, Spot, Target } from './types';
 
 export const isMonster = (kind: TargetKind): kind is MonsterKind => kind !== 'crate' && kind !== 'airdrop';
 
@@ -20,6 +20,11 @@ type Box = Pick<Target, 'x' | 'y' | 'dist' | 'w' | 'h'>;
 export function rectOf(t: Box): { left: number; right: number; top: number; bottom: number } {
   const { u, v, s } = project(t.x, t.dist, t.y);
   return { left: u - (t.w / 2) * s, right: u + (t.w / 2) * s, top: v - t.h * s, bottom: v };
+}
+
+export function centerOf(t: Box): Aim {
+  const r = rectOf(t);
+  return { u: (r.left + r.right) / 2, v: (r.top + r.bottom) / 2 };
 }
 
 /** 準星位置上最靠近玩家的目標。 */

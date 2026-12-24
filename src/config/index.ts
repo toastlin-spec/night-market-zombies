@@ -25,7 +25,7 @@ export interface WeaponSpec {
 }
 
 export const CONFIG = {
-  coins: 10,
+  coins: 8,
   shotsPerCoin: 20,
   /** 子彈剩這麼多以下時，投幣鈕閃爍 */
   lowAmmo: 5,
@@ -36,7 +36,7 @@ export const CONFIG = {
   spawn: {
     every: 0.33,
     cap: 24,
-    weights: { office: 60, rider: 20, gas: 10, fat: 4, crate: 12 } as Record<MonsterKind | 'crate', number>,
+    weights: { office: 60, rider: 20, gas: 10, fat: 4 } as Record<MonsterKind, number>,
   },
 
   /** 一部分的怪從兩側攤位間鑽出來，街道中段才熱鬧。speed 是每秒橫移距離 */
@@ -51,8 +51,9 @@ export const CONFIG = {
     fat: { hp: 16, tickets: 8, cross: 16, w: 200, h: 300 },
   } as Record<MonsterKind, MonsterSpec>,
 
-  crate: { hp: 2, w: 124, h: 104, cross: 14, ammo: 5, gunChance: 0.05 },
-  airdrop: { hp: 3, w: 160, h: 290, every: 25, life: 8, dist: 1.7, fromY: 520, toY: 40, halfWidth: 380 },
+  /** 箱子和空投的 every 是開槍秒數（每一槍的冷卻時間加總）。停火不會有補給，才不能靠等補給一直玩 */
+  crate: { hp: 2, w: 124, h: 104, cross: 14, every: 3.5, ammo: 5, gunChance: 0.05 },
+  airdrop: { hp: 3, w: 160, h: 290, every: 18, life: 8, dist: 1.7, fromY: 520, toY: 40, halfWidth: 380 },
 
   weapons: {
     pistol: { rate: 5, bullets: [0], damage: 1 },
@@ -78,6 +79,20 @@ export const CONFIG = {
 
   /** 收集任務：每題兩種怪，pause 是完成後隔多久換題 */
   mission: { tickets: 10, pause: 2, need: { office: 12, rider: 6, gas: 3, fat: 1 } as Record<MonsterKind, number> },
+
+  /** 電腦隊友。gap 是平均幾秒開一槍；near 是離你的準星多近就不碰；claim 是你打中過的怪保留幾秒；side 是偏好的街道左右側 */
+  ally: {
+    gap: 0.7, near: 40, claim: 1.5,
+    seats: [{ accuracy: 0.4, side: -0.9 }, { accuracy: 0.55, side: -0.35 }, { accuracy: 0.7, side: 0.8 }],
+  },
+
+  /** 大獎挑戰。pause 是三盞全亮後隔多久開始；氣球座標在準星平面上（畫面高 720 時的像素），sway 是左右移動的幅度 */
+  jackpot: {
+    start: 100, max: 300, lamps: 3, rocketKills: 6,
+    pause: 1, enterSeconds: 1.5, seconds: 10, restSeconds: 0.5, rate: 4,
+    perRow: 8, spacing: 74,
+    rows: [{ y: 190, r: 33, sway: 0 }, { y: 84, r: 27, sway: 0 }, { y: -12, r: 20, sway: 28 }],
+  },
 
   /** 準星的容許誤差 */
   aimRadius: 12,

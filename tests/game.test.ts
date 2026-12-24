@@ -5,17 +5,17 @@ import type { GameEvent } from '../src/core/types';
 import { at, fire, GUNS, idle, of, p, quiet, run } from './helpers';
 
 describe('投幣', () => {
-  it('開場自動投第一枚：20 發、剩 9 枚', () => {
+  it('開場自動投第一枚：20 發、剩 7 枚', () => {
     const g = new Game({ seed: 1, config: quiet() });
     expect(p(g).ledger.ammo).toBe(20);
-    expect(p(g).ledger.coins).toBe(9);
+    expect(p(g).ledger.coins).toBe(7);
   });
 
   it('按一下加 20 發；代幣用完後沒有作用', () => {
     const g = new Game({ seed: 1, config: quiet() });
     for (let i = 0; i < 20; i++) g.step([{ ...idle, coin: true }]);
     expect(p(g).ledger.coins).toBe(0);
-    expect(p(g).ledger.ammo).toBe(200);
+    expect(p(g).ledger.ammo).toBe(160);
   });
 });
 
@@ -236,16 +236,13 @@ describe('道具箱', () => {
 });
 
 describe('出怪', () => {
-  it('每 25 秒一次空投，場上地面目標不超過 24', () => {
+  it('場上地面目標不超過 24', () => {
     const g = new Game({ seed: 5 });
-    let drops = 0;
     let most = 0;
     for (let i = 0; i < 60 * 76; i++) {
       g.step([idle]);
-      drops += of(g.drainEvents(), 'spawn').filter((e) => e.kind === 'airdrop').length;
       most = Math.max(most, g.targets.filter((t) => t.kind !== 'airdrop').length);
     }
-    expect(drops).toBe(3);
     expect(most).toBeGreaterThan(15);
     expect(most).toBeLessThanOrEqual(24);
   });
@@ -324,7 +321,7 @@ describe('整體性質', () => {
     expect(play(42).log).not.toEqual(play(43).log);
   });
 
-  it('整局下來帳本總數等於各來源加總，且彩票等於打怪、任務、魔王所得', () => {
+  it('整局下來帳本總數等於各來源加總，且彩票等於打怪、任務、魔王、大獎所得', () => {
     for (const seed of [1, 2, 3]) {
       const { g, log } = play(seed);
       expect(g.phase).toBe('over');
@@ -333,9 +330,9 @@ describe('整體性質', () => {
       expect(sum(l.bySource('ammo'))).toBe(l.ammo);
       expect(sum(l.bySource('tickets'))).toBe(l.tickets);
       const won = log.map((s) => JSON.parse(s) as GameEvent);
-      const gains = [...of(won, 'kill'), ...of(won, 'mission'), ...of(won, 'bossHit')];
-      expect(gains.reduce((a, e) => a + e.tickets, 0)).toBe(l.tickets);
-      expect(Object.keys(l.bySource('tickets'))).toEqual(expect.arrayContaining(['office', 'mission', 'boss']));
+      const gains = [...of(won, 'kill').filter((e) => e.player === 0), ...of(won, 'mission'), ...of(won, 'bossHit'), ...of(won, 'jackpot')];
+      expect(gains.reduce((a, e) => a + e.tickets, of(won, 'pop').length)).toBe(l.tickets);
+      expect(Object.keys(l.bySource('tickets'))).toEqual(expect.arrayContaining(['office', 'mission']));
     }
   });
 });

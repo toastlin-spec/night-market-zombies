@@ -1,8 +1,5 @@
 import type { GameConfig } from '../config';
-import type { PlayerInput } from './types';
-
-/** 準星平面上的一點 */
-type Aim = Pick<PlayerInput, 'u' | 'v'>;
+import type { Aim, PlayerInput } from './types';
 
 /** 狂熱導彈：打怪充能 → 瞄準 → 飛行。每位玩家一個。 */
 export class Launcher {
