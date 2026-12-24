@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG } from '../src/config';
+import { CONFIG, SCENES, type SceneId } from '../src/config';
 import { Game } from '../src/core/game';
 import { pickTarget, rectOf } from '../src/core/geometry';
 import type { PlayerInput } from '../src/core/types';
@@ -36,16 +36,18 @@ describe('補給', () => {
   });
 
   // 完美準度只打補給：不管慢慢開槍還是等著，子彈都會用完
-  it.each([0, 0.3, 1.1])('只打補給、每槍間隔至少 %s 秒，一局仍會結束', (gap) => {
+  const ways = (Object.keys(SCENES) as SceneId[]).flatMap((scene) => [0, 0.3, 1.1].map((gap) => [scene, gap] as const));
+  it.each(ways)('%s：只打補給、每槍間隔至少 %s 秒，一局仍會結束', (scene, gap) => {
+    const { camera } = SCENES[scene];
     for (const seed of [1, 2, 3]) {
-      const g = new Game({ seed });
+      const g = new Game({ seed, config: SCENES[scene] });
       let next = 0;
       while (g.phase === 'playing' && g.time < 1800) {
         let input: PlayerInput = { ...SKY, trigger: false, coin: p(g).ledger.ammo === 0 };
         if (g.time >= next) {
-          const aims = g.targets.filter((t) => isSupply(t.kind)).map((t) => ({ t, r: rectOf(t) }))
+          const aims = g.targets.filter((t) => isSupply(t.kind)).map((t) => ({ t, r: rectOf(t, camera) }))
             .map(({ t, r }) => ({ t, u: (r.left + r.right) / 2, v: (r.top + r.bottom) / 2 }))
-            .filter(({ t, u, v }) => pickTarget(g.targets, u, v, 0) === t);
+            .filter(({ t, u, v }) => pickTarget(g.targets, u, v, 0, camera) === t);
           // 沒有補給可打時，照樣往天上開槍催下一個
           input = { ...input, trigger: true, ...(aims[0] ? { u: aims[0].u, v: aims[0].v } : {}) };
         }
