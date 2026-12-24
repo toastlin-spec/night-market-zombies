@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>夜市殭屍</title>
-<meta name="claude:search" content="夜市殭屍是一款在瀏覽器玩的射擊街機遊戲，有三個電腦隊友一起打。玩家在台灣夜市街道上掃射迎面走來的卡通殭屍，賺取虛擬彩票，打破箱子和空投可以拿到機關槍、散彈槍或閃電槍，集滿彩票能發射導彈，還要連點擊退珍奶魔王；點亮三盞燈籠就能射氣球挑戰大獎。畫面有紅燈籠、攤販招牌和霓虹紫夜空，可用滑鼠或觸控遊玩。">
+<meta name="claude:search" content="夜市殭屍是一款在瀏覽器玩的射擊街機遊戲，有三個電腦隊友一起打。可以選夜市大街或漁港碼頭兩個場景。玩家掃射迎面走來的卡通殭屍、橫著走的螃蟹和越打越大的河豚，賺取虛擬彩票，打破箱子和空投可以拿到機關槍、散彈槍或閃電槍，集滿彩票能發射導彈，還要連點擊退珍奶魔王，或射中亮起的章魚燒打倒章魚燒魔王；點亮三盞燈籠就能射氣球挑戰大獎。畫面有紅燈籠、攤販招牌和霓虹紫夜空，漁港則有掛滿燈泡的漁船和燈塔，可用滑鼠或觸控遊玩。">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#160a2c">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,7 +13,7 @@
 <body>
 <div id="stage">
   <svg id="street" aria-hidden="true" preserveAspectRatio="none"></svg>
-  <div id="game" role="img" aria-label="夜市街道，殭屍正往這裡走來"></div>
+  <div id="game" role="img" aria-label="街道上，殭屍正往這裡走來"></div>
 </div>
 
 <div id="hud" hidden>
@@ -52,8 +52,11 @@
 <div id="menu">
   <section id="title">
     <h1><span>夜</span><span>市</span><span>殭</span><span>屍</span></h1>
-    <p>按住連發，打破空投拿強力武器，<br>點亮三盞燈籠，射氣球抱走大獎。</p>
-    <button class="go" id="start" type="button" disabled>準備中</button>
+    <p id="tagline">按住連發，打破空投拿強力武器，<br>點亮三盞燈籠，射氣球抱走大獎。</p>
+    <div class="cards">
+      <button class="card" id="go-street" type="button" disabled><span class="icon"></span><strong>夜市大街</strong><small>珍奶魔王</small><span class="record">準備中</span></button>
+      <button class="card" id="go-harbor" type="button" disabled><span class="icon"></span><strong>漁港碼頭</strong><small>章魚燒魔王</small><span class="record">準備中</span></button>
+    </div>
     <p class="keys">C 投幣　M 靜音　P 暫停</p>
   </section>
   <section id="paused" hidden>
@@ -65,7 +68,10 @@
     <p class="score"><b id="result-tickets">0</b> 張彩票</p>
     <p id="result-best"></p>
     <ul id="result-list"></ul>
-    <button class="go" id="again" type="button">再玩一局</button>
+    <div class="actions">
+      <button class="go" id="again" type="button">再玩一局</button>
+      <button class="go plain" id="switch" type="button">換場景</button>
+    </div>
   </section>
 </div>
 <noscript>這個遊戲需要開啟 JavaScript。</noscript>

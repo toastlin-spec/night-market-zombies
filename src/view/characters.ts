@@ -1,4 +1,4 @@
-import type { TargetKind } from '../config';
+import { CONFIG, type BossKind, type TargetKind } from '../config';
 
 /** 角色向量圖。原點在兩腳中間，y 往上為負，1 單位等於街道座標 1 單位。 */
 
@@ -13,6 +13,8 @@ export const SKINS: Record<TargetKind, string[]> = {
   rider: ['#8fb8ef', '#79d6b0'],
   gas: ['#c59cf0', '#79d6b0'],
   fat: ['#c59cf0'],
+  crab: ['#ff6a4d', '#ff9a3d'],
+  puffer: ['#ffd65a', '#7fd0e8'],
   crate: ['#c98544'],
   airdrop: ['#c98544'],
 };
@@ -133,6 +135,94 @@ function fat(skin: string, p: Pose): string {
   );
 }
 
+/** 螃蟹：橫著走，兩支大螯舉高 */
+function crab(shell: string, p: Pose): string {
+  const legs = [-1, 1]
+    .flatMap((side) => [0, 1, 2].map((i) => {
+      const lift = (i + (side > 0 ? 1 : 0)) % 2 ? p.left : p.right;
+      const [x, y] = [side * (58 + i * 7), -52 + i * 12];
+      return `<path d="M${x} ${y}L${side * (92 + i * 5)} ${y - 18 - lift}L${side * (104 - i * 14)} ${-lift}" fill="none" stroke="${INK}" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M${x} ${y}L${side * (92 + i * 5)} ${y - 18 - lift}L${side * (104 - i * 14)} ${-lift}" fill="none" stroke="${shell}" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }))
+    .join('');
+  const claw = (side: number) =>
+    turn(side * p.swing * 1.4, side * 70, -84,
+      `<path d="M${side * 62}-78L${side * 92}-112" stroke="${INK}" stroke-width="22" stroke-linecap="round"/><path d="M${side * 62}-78L${side * 92}-112" stroke="${shell}" stroke-width="11" stroke-linecap="round"/>` +
+      `<path d="M${side * 78}-110Q${side * 62}-150 ${side * 92}-168L${side * 96}-136 ${side * 112}-166Q${side * 132}-138 ${side * 112}-108 ${side * 94}-96 ${side * 78}-110Z" fill="${shell}" ${LINE}/>`);
+  return (
+    legs + turn(p.lean * 1.5, 0, -40,
+      `${claw(-1)}${claw(1)}<path d="M-26-96V-132M26-96V-136" stroke="${INK}" stroke-width="13" stroke-linecap="round"/>` +
+      `<path d="M-82-64Q-78-112 0-114 78-112 82-64 66-24 0-22-66-24-82-64Z" fill="${shell}" ${LINE}/>` +
+      `<path d="M-60-88Q-30-104 6-104" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".5"/><path d="M44-98l12 20M42-84l16-6" ${LINE4}/>` +
+      `${eyes(-140, 17, 14)}${mouth(-66, 34, 20 * p.jaw)}`)
+  );
+}
+
+/** 河豚：圓滾滾、全身是刺，越打越大（大小由核心決定） */
+function puffer(skin: string, p: Pose): string {
+  const spikes = Array.from({ length: 15 }, (_, i) => {
+    const a = (-205 + i * 16.5) * (Math.PI / 180);
+    const [cx, cy, r] = [0, -116, 84];
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    const f = (n: number) => n.toFixed(1);
+    return `<path d="M${f(cx + c * r - s * 11)} ${f(cy + s * r + c * 11)}L${f(cx + c * (r + 24))} ${f(cy + s * (r + 24))}L${f(cx + c * r + s * 11)} ${f(cy + s * r - c * 11)}Z" fill="#fff4e0" ${LINE4}/>`;
+  }).join('');
+  return (
+    up(p.left, `<path d="M-30-40L-34-4h26L-8-36Z" fill="#ff8f5a" ${LINE}/>`) +
+    up(p.right, `<path d="M8-36L8-4h26L30-40Z" fill="#ff8f5a" ${LINE}/>`) +
+    turn(p.lean * 1.6, 0, -40,
+      spikes +
+      turn(p.swing * 1.8, -84, -112, `<path d="M-80-126Q-122-146-126-112-124-84-80-98Z" fill="#ff8f5a" ${LINE}/>`) +
+      turn(p.swing * 1.8, 84, -112, `<path d="M80-126Q122-146 126-112 124-84 80-98Z" fill="#ff8f5a" ${LINE}/>`) +
+      `<circle cx="0" cy="-116" r="86" fill="${skin}" ${LINE}/><path d="M-78-84Q0-52 78-84 58-34 0-32-58-34-78-84Z" fill="#fff8e0"/>` +
+      `<g fill="${INK}" opacity=".28"><circle cx="-44" cy="-176" r="9"/><circle cx="-14" cy="-188" r="7"/><circle cx="22" cy="-184" r="10"/><circle cx="52" cy="-168" r="7"/></g>` +
+      `<path d="M-58-172Q-40-190-16-194" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".6"/>` +
+      `<circle cx="0" cy="-116" r="86" fill="none" ${LINE}/>${eyes(-134, 22, 17, 34)}${mouth(-98, 30, 24 * p.jaw)}`)
+  );
+}
+
+/** 章魚燒魔王的八隻觸手。座標就是準星平面，末端對準核心設定的位置 */
+export function drawOctopusArms(): string {
+  const arms = CONFIG.octopus.spots.map(({ u, v }, i) => {
+    const side = Math.sign(u);
+    const [x, y] = [side * 60, 150 + (v - 100) * 0.25];
+    const bend = i % 2 ? 50 : -30;
+    return `M${x} ${y}C${u * 0.55} ${y + bend} ${u * 0.6 + side * 20} ${v + bend * 0.8} ${u} ${v}`;
+  });
+  const lines = (color: string, width: number, extra = '') => arms.map((d) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" ${extra}/>`).join('');
+  const holders = CONFIG.octopus.spots
+    .map(({ u, v }) => `<circle cx="${u}" cy="${v}" r="50" fill="#5c2140" ${LINE}/><circle cx="${u}" cy="${v}" r="38" fill="#3a1230"/>`)
+    .join('');
+  return lines(INK, 46) + lines('#e8506e', 34) + lines('#ffc2c8', 9, 'stroke-dasharray="1 21"') + holders;
+}
+
+/** 一顆章魚燒，圓心在原點、半徑 42；lit 是熱騰騰、打得中的 */
+export function drawTakoyaki(lit: boolean): string {
+  const [ball, sauce, mayo] = lit ? ['#f0a040', '#7a2f12', '#fffbe0'] : ['#7a5548', '#4a2a2a', '#a8948c'];
+  return (
+    `<circle r="39" fill="${ball}" ${LINE}/><path d="M-34-12Q-28-38 0-38 28-38 34-12 26 2 16-8 8 8-2-6-14 8-22-6-32 2-34-12Z" fill="${sauce}"/>` +
+    `<path d="M-26-20L-14-8-4-24 8-10 18-24 28-12" fill="none" stroke="${mayo}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<circle cx="-12" cy="-30" r="3" fill="#5fbf4a"/><circle cx="12" cy="-32" r="3" fill="#5fbf4a"/><circle r="39" fill="none" ${LINE}/>`
+  );
+}
+
+/** 章魚燒魔王的身體。原點在球心，半徑約 120 */
+export function drawOctopusBody(hurt: boolean): string {
+  const face = hurt
+    ? `<path d="M-78-22l36 20-36 20M78-22l-36 20 36 20" fill="none" ${LINE.replace('"6"', '"12"')}/><path d="M-38 62Q0 22 38 62 24 84 0 84-24 84-38 62Z" fill="#6b1230" ${LINE}/>`
+    : `<g ${LINE}><circle cx="-46" cy="0" r="32" fill="#fffde8"/><circle cx="46" cy="-3" r="28" fill="#fffde8"/></g><circle cx="-37" cy="6" r="12" fill="${INK}"/><circle cx="39" cy="3" r="11" fill="${INK}"/>` +
+      `<path d="M-84-42l48 20M84-45l-48 20" ${LINE.replace('"6"', '"12"')}/><path d="M-54 52Q0 34 54 50 48 96 0 100-48 96-54 52Z" fill="#6b1230" ${LINE}/><path d="M-40 48l9 18 11-21ZM22 45l9 20 11-17ZM-9 99l9-19 10 19Z" fill="#fffde8"/>`;
+  const flakes = [[-70, -100, -30], [-28, -128, 12], [20, -126, -18], [66, -104, 26]]
+    .map(([x, y, a]) => `<path transform="translate(${x} ${y}) rotate(${a})" d="M-22 6Q-12-18 4-6 14-20 24-4 10 12-4 6-14 14-22 6Z" fill="#ffd9b0" ${LINE4}/>`)
+    .join('');
+  return (
+    `<circle r="118" fill="#e0923e" ${LINE}/><path d="M-96 66Q0 128 96 66 70 116 0 118-70 116-96 66Z" fill="#b8682a"/>${flakes}` +
+    `<path d="M-112-34Q-96-114 0-118 96-114 112-34 100-8 84-34 74-54 62-40 46-68 24-52 2-38-10-58-28-74-44-46-60-30-74-48-92-6-112-34Z" fill="#6b2a12" ${LINE4}/>` +
+    `<path d="M-90-62L-62-92-40-66-14-102 10-74 38-100 58-70 88-84" fill="none" stroke="#fffbe0" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<g fill="#5fbf4a"><circle cx="-66" cy="-72" r="5"/><circle cx="-24" cy="-88" r="5"/><circle cx="22" cy="-94" r="5"/><circle cx="66" cy="-62" r="5"/><circle cx="0" cy="-62" r="4"/></g>` +
+    `<circle r="118" fill="none" ${LINE}/>${face}`
+  );
+}
+
 /** 珍奶魔王。原點在杯底中央，約 360 寬、560 高；hurt 是被打的表情 */
 export function drawBoss(hurt: boolean): string {
   const pearls = [[-92, -34], [-48, -26], [-4, -32], [42, -26], [88, -36], [-70, -68], [-24, -64], [22, -68], [66, -70], [-46, -102], [44, -106]]
@@ -184,6 +274,8 @@ export function drawCharacter(kind: TargetKind, skin: string, frame = 0): string
     case 'rider': return rider(skin, pose(frame, 24));
     case 'gas': return gas(skin, pose(frame, 12));
     case 'fat': return fat(skin, pose(frame, 10));
+    case 'crab': return crab(skin, pose(frame, 16));
+    case 'puffer': return puffer(skin, pose(frame, 12));
     case 'crate': return crate();
     case 'airdrop': return airdrop();
   }
@@ -193,5 +285,12 @@ export const CHARACTER_DEFS =
   '<defs><radialGradient id="spark"><stop offset="0" stop-color="#fff6c0"/><stop offset=".4" stop-color="#ffd23f"/><stop offset="1" stop-color="#ff8a00" stop-opacity="0"/></radialGradient></defs>';
 
 /** 選單和結算畫面用的小圖示 */
+const ICON_BOX: Partial<Record<TargetKind, string>> = { fat: '-170 -340 350 350', crab: '-140 -190 280 200', puffer: '-135 -235 270 245' };
 export const characterIcon = (kind: TargetKind) =>
-  `<svg viewBox="${kind === 'fat' ? '-170 -340 350 350' : '-125 -330 260 340'}" aria-hidden="true">${CHARACTER_DEFS}${drawCharacter(kind, SKINS[kind][0]!, 1)}</svg>`;
+  `<svg viewBox="${ICON_BOX[kind] ?? '-125 -330 260 340'}" aria-hidden="true">${CHARACTER_DEFS}${drawCharacter(kind, SKINS[kind][0]!, 1)}</svg>`;
+
+/** 選場景卡片上的魔王 */
+export const bossIcon = (kind: BossKind) =>
+  kind === 'tea'
+    ? `<svg viewBox="-250 -590 500 610" aria-hidden="true">${drawBoss(false)}</svg>`
+    : `<svg viewBox="-325 -110 650 430" aria-hidden="true">${drawOctopusArms()}${CONFIG.octopus.spots.map(({ u, v }) => `<g transform="translate(${u} ${v})">${drawTakoyaki(true)}</g>`).join('')}<g transform="translate(0 130)">${drawOctopusBody(false)}</g></svg>`;

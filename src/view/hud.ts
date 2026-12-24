@@ -1,13 +1,16 @@
-import { CONFIG, type MonsterKind } from '../config';
+import { CONFIG, SCENES, type BossKind, type MonsterKind, type SceneId } from '../config';
 import type { Game } from '../core/game';
 import type { MissionItem } from '../core/mission';
-import { allyIcon, characterIcon } from './characters';
+import { allyIcon, bossIcon, characterIcon } from './characters';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const NAMES: [MonsterKind | 'crate', string][] = [
-  ['office', '上班族'], ['rider', '外送員'], ['gas', '瓦斯桶'], ['fat', '大胃王'], ['crate', '箱子'],
-];
+const NAMES: Record<MonsterKind | 'crate', string> = { office: '上班族', rider: '外送員', gas: '瓦斯桶', fat: '大胃王', crab: '螃蟹', puffer: '河豚', crate: '箱子' };
+const BOSSES: Record<BossKind, { name: string; ready: string; unit: string }> = {
+  tea: { name: '珍奶魔王', ready: '狂點畫面！', unit: '下' },
+  octopus: { name: '章魚燒魔王', ready: '射亮的章魚燒！', unit: '顆' },
+};
+const PLACES: Record<SceneId, string> = { street: '夜市大街', harbor: '漁港碼頭' };
 export type Tally = Record<MonsterKind | 'crate', number>;
 
 /** 計分板：只在數字改變時更新網頁元件。 */
@@ -18,6 +21,7 @@ export class Hud {
   private lampUntil = 0;
 
   constructor() {
+    for (const [id, { boss }] of Object.entries(SCENES)) $(`go-${id}`).querySelector('.icon')!.innerHTML = bossIcon(boss.kind);
     document.querySelectorAll('#seats .face').forEach((el, i) => { el.innerHTML = allyIcon(i); });
   }
 
@@ -82,23 +86,31 @@ export class Hud {
     if (this.changed('special-on', String(active))) $('special').hidden = !active;
     if (!active) return;
     const ready = boss.stage === 'tap' || jackpot.stage === 'shoot';
-    const [done, need] = boss.active ? [boss.hits, config.boss.breakHits] : [jackpot.popped, jackpot.balloons.length];
-    this.text('special-title', boss.active ? (ready ? '狂點畫面！' : '珍奶魔王來襲！') : `${ready ? '全破得' : '挑戰大獎'} ${jackpot.pot} 張`);
-    this.text('special-count', boss.active ? `${done} / ${need} 下` : `已破 ${done} / ${need}`);
+    const { name, ready: call, unit } = BOSSES[config.boss.kind];
+    const [done, need] = boss.active ? [boss.hits, boss.need] : [jackpot.popped, jackpot.balloons.length];
+    this.text('special-title', boss.active ? (ready ? call : `${name}來襲！`) : `${ready ? '全破得' : '挑戰大獎'} ${jackpot.pot} 張`);
+    this.text('special-count', boss.active ? `${done} / ${need} ${unit}` : `已破 ${done} / ${need}`);
     this.text('special-time', ready ? `剩 ${Math.ceil(boss.active ? boss.left : jackpot.left)} 秒` : '');
     if (this.changed('special-bar', `${done}/${need}`)) $('special-bar').style.transform = `scaleX(${Math.min(1, done / need)})`;
   }
 
-  best(value: number): void {
-    this.text('best-value', String(value));
+  /** 計分板顯示目前場景的紀錄，選場景的卡片各自顯示 */
+  best(bests: Record<SceneId, number>, place: SceneId): void {
+    this.text('best-value', String(bests[place]));
+    for (const id of Object.keys(bests) as SceneId[]) {
+      const card = $(`go-${id}`);
+      card.querySelector('.record')!.textContent = bests[id] ? `最佳 ${bests[id]} 張` : '還沒玩過';
+      card.classList.toggle('new', id === 'harbor' && !bests[id]);
+    }
   }
 
-  result(tickets: number, best: number, record: boolean, tally: Tally): void {
+  result(place: SceneId, tickets: number, best: number, record: boolean, tally: Tally): void {
     $('result').classList.toggle('record', record);
     $('result-title').textContent = record ? '新紀錄！' : '收攤結算';
     $('result-tickets').textContent = String(tickets);
-    $('result-best').textContent = record ? '這是你目前最好的一局' : `最佳紀錄 ${best} 張`;
-    $('result-list').innerHTML = NAMES.map(([kind, name]) => `<li>${characterIcon(kind)}${tally[kind]}<small>${name}</small></li>`).join('');
+    $('result-best').textContent = record ? `這是你在${PLACES[place]}最好的一局` : `${PLACES[place]}最佳紀錄 ${best} 張`;
+    $('result-list').innerHTML = ([...Object.keys(SCENES[place].spawn.weights), 'crate'] as (MonsterKind | 'crate')[])
+      .map((kind) => `<li>${characterIcon(kind)}${tally[kind]}<small>${NAMES[kind]}</small></li>`).join('');
   }
 
   private hint(ammo: number, coins: number, hasFired: boolean): string {

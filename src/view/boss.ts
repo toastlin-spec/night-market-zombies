@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import type { Boss } from '../core/boss';
+import type { TeaBoss } from '../core/boss';
 import { CONFIG } from '../config';
 import type { Layout } from './layout';
 import { BOSS_ART } from './textures';
@@ -30,12 +30,13 @@ export class BossView {
     this.squash = 1;
   }
 
-  draw(boss: Boss, layout: Layout, dt: number, armed: boolean): void {
-    const active = boss.active && armed;
+  /** boss 是 undefined 代表這個場景沒有珍奶魔王 */
+  draw(boss: TeaBoss | undefined, layout: Layout, dt: number, armed: boolean): void {
+    const active = armed && !!boss?.active;
     this.shade = Phaser.Math.Clamp(this.shade + (active ? dt : -dt) * 4, 0, 1);
     this.dim.setVisible(this.shade > 0).setSize(layout.width, layout.height).setAlpha(this.shade * 0.55);
     this.image.setVisible(active);
-    if (!active) return;
+    if (!active || !boss) return;
     this.time += dt;
     this.squash = Math.max(0, this.squash - dt * 7);
     const { x, y, scale } = this.place(layout);

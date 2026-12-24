@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { CONFIG } from './config';
+import { SCENES, type SceneId } from './config';
 import { Game, TICKS_PER_SECOND } from './core/game';
 import type { GameEvent, PlayerInput } from './core/types';
 import { Controls } from './input/controls';
@@ -8,6 +8,7 @@ import { Sound } from './view/audio';
 import { $, Hud, type Tally } from './view/hud';
 import { layoutFor, toAim } from './view/layout';
 import { StreetScene } from './view/scene';
+import { drawHarbor } from './view/harbor';
 import { drawStreet, streetViewBox } from './view/street';
 import { createArt, FONT } from './view/textures';
 
@@ -17,15 +18,21 @@ const MAX_STEPS = 6;
 const MAX_PIXELS = 2_600_000;
 
 type Mode = 'title' | 'playing' | 'paused' | 'result';
-const newTally = (): Tally => ({ office: 0, rider: 0, gas: 0, fat: 0, crate: 0 });
+const newTally = (): Tally => ({ office: 0, rider: 0, gas: 0, fat: 0, crab: 0, puffer: 0, crate: 0 });
+
+const PLACES = Object.keys(SCENES) as SceneId[];
+const BACKDROPS: Record<SceneId, () => string> = { street: drawStreet, harbor: drawHarbor };
+/** 夜市大街沿用只有一個場景時的名稱，舊紀錄才會留著 */
+const BEST_KEYS: Record<SceneId, string> = { street: 'best', harbor: 'best.harbor' };
 
 class App {
   private mode: Mode = 'title';
+  private place: SceneId = 'street';
   private game = this.backdrop();
   private lag = 0;
   private hasFired = false;
   private tally = newTally();
-  private best = Number(load('best')) || 0;
+  private readonly best = Object.fromEntries(PLACES.map((id) => [id, Number(load(BEST_KEYS[id])) || 0])) as Record<SceneId, number>;
   private readonly controls = new Controls();
   private readonly hud = new Hud();
   private readonly sound = new Sound(load('muted') === '1');
@@ -36,7 +43,8 @@ class App {
     scene.onShake = (x, y) => { $('stage').style.transform = x || y ? `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` : ''; };
     scene.onFrame = (delta) => this.frame(delta);
 
-    $('start').addEventListener('click', () => this.start());
+    for (const id of PLACES) $(`go-${id}`).addEventListener('click', () => { this.travel(id); this.start(); });
+    $('switch').addEventListener('click', () => this.show('title'));
     $('again').addEventListener('click', () => this.start());
     $('resume').addEventListener('click', () => this.resume());
     $('pause').addEventListener('click', () => this.pause());
@@ -51,22 +59,33 @@ class App {
     addEventListener('resize', () => this.resize());
 
     this.showMute();
-    this.hud.best(this.best);
+    this.hud.best(this.best, this.place);
+    this.travel(load('place') === 'harbor' ? 'harbor' : 'street');
     this.resize();
-    const start = $<HTMLButtonElement>('start');
-    start.disabled = false;
-    start.textContent = '開始';
+    for (const id of PLACES) $<HTMLButtonElement>(`go-${id}`).disabled = false;
   }
 
   /** 選單背後的街道：只有殭屍走動，沒人開槍，也就不會有補給。 */
   private backdrop(): Game {
-    return new Game({ seed: Date.now() });
+    return new Game({ seed: Date.now(), config: SCENES[this.place] });
+  }
+
+  /** 換到另一個場景：背景、怪物的畫法和紀錄一起換 */
+  private travel(to: SceneId): void {
+    if (to === this.place) return;
+    this.place = this.scene.place = to;
+    $('street').innerHTML = BACKDROPS[to]();
+    this.scene.clear();
+    this.game = this.backdrop();
+    this.hud.best(this.best, to);
+    save('place', to);
   }
 
   private start(): void {
     this.sound.unlock();
     this.scene.clear();
-    this.game = new Game({ seed: Date.now(), allies: CONFIG.ally.seats.length });
+    const config = SCENES[this.place];
+    this.game = new Game({ seed: Date.now(), config, allies: config.ally.seats.length });
     this.hud.reset();
     this.game.drainEvents();
     this.lag = 0;
@@ -94,13 +113,14 @@ class App {
 
   private finish(): void {
     const { tickets } = this.game.players[0]!.ledger;
-    const record = tickets > this.best;
+    const { place, best } = this;
+    const record = tickets > best[place];
     if (record) {
-      this.best = tickets;
-      save('best', String(tickets));
+      best[place] = tickets;
+      save(BEST_KEYS[place], String(tickets));
     }
-    this.hud.best(this.best);
-    this.hud.result(tickets, this.best, record, this.tally);
+    this.hud.best(best, place);
+    this.hud.result(place, tickets, best[place], record, this.tally);
     this.sound.play(record ? 'record' : 'over');
     this.controls.release();
     this.scene.clear();
@@ -118,7 +138,7 @@ class App {
     $('paused').hidden = mode !== 'paused';
     $('result').hidden = mode !== 'result';
     if (playing) this.placeGoals();
-    else $(mode === 'paused' ? 'resume' : mode === 'result' ? 'again' : 'start').focus({ preventScroll: true });
+    else $(mode === 'paused' ? 'resume' : mode === 'result' ? 'again' : `go-${this.place}`).focus({ preventScroll: true });
   }
 
   private frame(delta: number): void {
@@ -271,5 +291,5 @@ async function boot(): Promise<void> {
 
 boot().catch((error: unknown) => {
   console.error(error);
-  $('start').textContent = '無法啟動，請重新整理';
+  $('tagline').textContent = '無法啟動，請重新整理';
 });
