@@ -53,6 +53,7 @@ export interface PlayerInput extends Aim {
   taps?: number;
 }
 
+/** 山城的天燈齊放也用同一套時刻：arrive 是預告，open 是升空 */
 export type TrainStage = 'away' | 'arrive' | 'open' | 'leave';
 export type CrateReward = 'ammo' | SpecialWeapon;
 
@@ -73,7 +74,10 @@ export type GameEvent =
   | { type: 'shock'; player: number; id: number; to: (Spot & { id: number })[] }
   | { type: 'train'; stage: TrainStage }
   | ({ type: 'kill'; player: number; id: number; kind: MonsterKind; tickets: number } & Spot)
-  | ({ type: 'explode' } & Spot)
+  /** small：天燈和鞭炮的爆炸比瓦斯桶小，值是半徑 */
+  | ({ type: 'explode'; small?: number } & Spot)
+  | ({ type: 'fall'; seconds: number; ground: number } & Spot)
+  | ({ type: 'firework'; player: number } & Aim)
   | ({ type: 'open'; player: number; id: number; kind: 'crate' | 'airdrop'; reward: CrateReward; ammo: number } & Spot)
   | { type: 'weapon'; player: number; weapon: WeaponKind }
   | { type: 'coin'; player: number }

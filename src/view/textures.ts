@@ -1,13 +1,13 @@
-import type { TargetKind, WeaponKind } from '../config';
-import { CHARACTER_DEFS, drawBoss, drawCharacter, drawOctopusArms, drawOctopusBody, drawRocket, drawTakoyaki, framesOf, INK, SKINS, type ArtKind } from './characters';
+import type { WeaponKind } from '../config';
+import { drawOctopusArms, drawRocket, INK } from './characters';
+import { loadSprites } from './sprites';
 
 /** 角色貼圖：512 見方才能產生縮小版，遠處的角色才不會閃爍 */
 export const ART = { size: 512, scale: 1.38, footY: 470 };
 /** 魔王貼圖：原點在杯底中央 */
 export const BOSS_ART = { size: 1024, scale: 1.6, footY: 960 };
 /** 章魚燒魔王：top 是觸手貼圖頂端在準星平面上的高度 */
-export const OCTO_ART = { width: 660, height: 430, top: -110, body: 300, scale: 1.6 };
-export const TAKO_ART = { size: 100, scale: 1.8 };
+export const OCTO_ART = { width: 660, height: 430, top: -110, scale: 1.6 };
 /** 射氣球攤：top 是頂端在準星平面上的高度 */
 export const STALL_ART = { width: 632, height: 372, top: -98, scale: 1.6 };
 /** 氣球貼圖：半徑，以及圓心在貼圖中的高度比例 */
@@ -18,9 +18,6 @@ export const SEAT_COLORS = ['#5aa9ff', '#7ddf64', '#ff7486'];
 export const FONT = `900 %px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif`;
 
 export type Art = Map<string, HTMLCanvasElement>;
-export const characterKey = (kind: ArtKind, skin: number, frame: number) => `${kind}-${skin}-${frame}`;
-export const skinIndex = (kind: TargetKind, look: number) => Math.min(SKINS[kind].length - 1, Math.floor(look * SKINS[kind].length));
-
 function canvas(width: number, height: number, draw: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = width;
@@ -36,18 +33,6 @@ async function rasterBox(body: string, x: number, y: number, w: number, h: numbe
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${x} ${y} ${w} ${h}">${body}</svg>`);
   await img.decode();
   return canvas(width, height, (g) => g.drawImage(img, 0, 0, width, height));
-}
-
-async function rasterize(body: string, { size, scale, footY } = ART): Promise<HTMLCanvasElement> {
-  const img = new Image();
-  img.src =
-    'data:image/svg+xml;charset=utf-8,' +
-    encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${CHARACTER_DEFS}` +
-        `<g transform="translate(${size / 2} ${footY}) scale(${scale})">${body}</g></svg>`,
-    );
-  await img.decode();
-  return canvas(size, size, (g) => g.drawImage(img, 0, 0, size, size));
 }
 
 export function label(text: string, size: number, fill: string): HTMLCanvasElement {
@@ -119,6 +104,7 @@ const TURRETS: Record<WeaponKind | 'rocket', TurretSpec> = {
   shotgun: { barrels: [[66, 34, 58, 124, '#ff8f5a'], [132, 34, 58, 124, '#ff8f5a'], [56, 22, 144, 34, '#ffd0a8']], half: 92, body: '#b5432f' },
   lightning: { barrels: [[108, 40, 40, 118, '#e9dcff'], [80, 60, 96, 20, '#a45cff'], [80, 94, 96, 20, '#a45cff']], half: 74, body: '#6a35c9' },
   ice: { barrels: [[96, 30, 64, 128, '#dff6ff'], [84, 22, 88, 34, '#8fe4ff'], [72, 96, 112, 20, '#5ab8ec']], half: 78, body: '#2f7fc0' },
+  firework: { barrels: [[88, 24, 80, 134, '#ff5a7c'], [78, 16, 100, 30, '#ffd95a'], [88, 84, 80, 18, '#ffd95a']], half: 82, body: '#b3245a' },
   rocket: { barrels: [[74, 52, 108, 110, '#ff5a3c'], [62, 40, 132, 30, '#ffb52e']], half: 88, body: '#8a2740' },
 };
 const turret = ({ barrels, half, body }: TurretSpec, orb = false) =>
@@ -236,21 +222,11 @@ const balloon = (fill: string) =>
 export async function createArt(): Promise<Art> {
   const art: Art = new Map();
   const jobs: Promise<unknown>[] = [];
-  for (const kind of Object.keys(SKINS) as TargetKind[]) {
-    SKINS[kind].forEach((color, skin) => {
-      for (let frame = 0; frame < framesOf(kind); frame++) {
-        jobs.push(rasterize(drawCharacter(kind, color, frame)).then((c) => art.set(characterKey(kind, skin, frame), c)));
-      }
-    });
-  }
-  for (let frame = 0; frame < framesOf('box'); frame++) jobs.push(rasterize(drawCharacter('box', '', frame)).then((c) => art.set(characterKey('box', 0, frame), c)));
-  for (const hurt of [false, true]) jobs.push(rasterize(drawBoss(hurt), BOSS_ART).then((c) => art.set(hurt ? 'boss-hurt' : 'boss', c)));
   const box = (key: string, body: string, x: number, y: number, w: number, h: number, scale: number) => jobs.push(rasterBox(body, x, y, w, h, scale).then((c) => art.set(key, c)));
-  const { width, height, top, body, scale } = OCTO_ART;
+  jobs.push(loadSprites((key, c) => art.set(key, c)));
+  const { width, height, top, scale } = OCTO_ART;
   box('octo-arms', drawOctopusArms(), -width / 2, top, width, height, scale);
-  for (const hurt of [false, true]) box(hurt ? 'octo-body-hurt' : 'octo-body', drawOctopusBody(hurt), -body / 2, -body / 2, body, body, scale);
-  for (const lit of [true, false]) box(lit ? 'tako' : 'tako-dim', drawTakoyaki(lit), -TAKO_ART.size / 2, -TAKO_ART.size / 2, TAKO_ART.size, TAKO_ART.size, TAKO_ART.scale);
-  jobs.push(rasterize(drawRocket(), { size: 256, scale: 1.25, footY: 138 }).then((c) => art.set('rocket', c)));
+  box('rocket', drawRocket(), -102.4, -110.4, 204.8, 204.8, 1.25);
   await Promise.all(jobs);
 
   art.set('glow', radial(256, [[0, 'rgba(255,250,214,1)'], [0.3, 'rgba(255,214,80,.95)'], [0.6, 'rgba(255,138,20,.55)'], [1, 'rgba(255,90,0,0)']]));
@@ -275,6 +251,23 @@ export async function createArt(): Promise<Art> {
     star(g, 64, 64, 34, 18, 9);
     g.fillStyle = '#fff';
     g.fill();
+  }));
+  // 燒著的天燈掉下來的火球
+  art.set('flame', canvas(96, 128, (g) => {
+    g.lineJoin = 'round';
+    for (const [k, color] of [[1, '#ff7a1e'], [0.6, '#ffd23f'], [0.3, '#fff6c0']] as const) {
+      g.beginPath();
+      g.moveTo(48, 122);
+      g.bezierCurveTo(48 - 58 * k, 122, 48 - 46 * k, 122 - 62 * k, 48 - 12 * k, 122 - 112 * k);
+      g.bezierCurveTo(48 - 6 * k, 122 - 78 * k, 48 + 14 * k, 122 - 84 * k, 48 + 20 * k, 122 - 98 * k);
+      g.bezierCurveTo(48 + 52 * k, 122 - 50 * k, 48 + 50 * k, 122, 48, 122);
+      g.fillStyle = color;
+      g.fill();
+      if (k < 1) continue;
+      g.lineWidth = 7;
+      g.strokeStyle = INK;
+      g.stroke();
+    }
   }));
   art.set('plank', canvas(48, 24, (g) => {
     g.fillStyle = '#c98544';
@@ -353,15 +346,14 @@ export async function createArt(): Promise<Art> {
     g.strokeStyle = '#5ab8ec';
     g.stroke();
   }));
-  for (const kind of ['gas', 'puffer', 'bomb', 'taxi']) art.set(`value-${kind}`, label('4', 64, '#ffd93b'));
-  art.set('value-rugby', label('5', 68, '#ffd93b'));
-  art.set('value-fat', label('8', 76, '#ffd93b'));
+  for (const n of [4, 5, 6, 8]) art.set(`value-${n}`, label(String(n), 52 + n * 3, '#ffd93b'));
   for (let n = 1; n <= 9; n++) art.set(`pop-${n}`, n < 4 ? label(`+${n}`, 56, '#fff8e0') : label(`+${n}`, 80 + n * 3, '#ffd93b'));
   art.set('pop-ammo', label('+5 發', 60, '#ffc53d'));
   art.set('pop-gatling', label('機關槍！', 104, '#ffd93b'));
   art.set('pop-shotgun', label('散彈槍！', 104, '#ff9d5a'));
   art.set('pop-lightning', label('閃電槍！', 104, '#c79bff'));
   art.set('pop-ice', label('冰爆槍！', 104, '#8fe4ff'));
+  art.set('pop-firework', label('煙火砲！', 104, '#ff9fd0'));
   art.set('pop-seer', label('算命仙登場！', 104, '#d9b8ff'));
   art.set('pop-rocket', label('狂熱導彈！', 104, '#ff7a5c'));
   art.set('pop-broken', label('擊破！', 128, '#ffd93b'));

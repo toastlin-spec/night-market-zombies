@@ -1,7 +1,7 @@
 import { Ally } from './ally';
 import { CONFIG, type GameConfig, type MonsterKind, type SpecialWeapon, type TargetKind, type WeaponKind } from '../config';
 import type { Route } from '../config/station';
-import { createBoss, Octopus, Seer, TeaBoss } from './boss';
+import { createBoss, Gallery, Seer, TeaBoss, type AnyBoss } from './boss';
 import { inCircle, isMonster, pickTarget, within } from './geometry';
 import { Jackpot } from './jackpot';
 import { Ledger } from './ledger';
@@ -44,6 +44,9 @@ interface Blast {
   y: number;
   dist: number;
   left: number;
+  radius: number;
+  damage: number;
+  small?: true;
 }
 
 /** 一群怪裡還沒出場的，依序從同一個地方走出來 */
@@ -55,7 +58,7 @@ export class Game {
   readonly players: Player[] = [];
   /** 真人；補給、魔王、結束條件都只看他們 */
   readonly humans: readonly Player[];
-  readonly boss: TeaBoss | Octopus | Seer;
+  readonly boss: AnyBoss;
   readonly jackpot: Jackpot;
   readonly train: Train | undefined;
   targets: Target[] = [];
@@ -244,7 +247,7 @@ export class Game {
     for (let i = 0; i < size; i++) this.queue.push({ kind, route, t, left: delay + (i * w * 1.1) / pace! });
   }
 
-  /** 列車開門時，每個車門放出幾隻；整體出怪的速度不變 */
+  /** 列車開門或天燈齊放時，每個門放出幾隻；整體出怪的速度不變 */
   private updateQueue(routes: readonly Route[]): void {
     const stage = this.train?.tick(DT);
     if (stage) this.events.push({ type: 'train', stage });
@@ -317,11 +320,18 @@ export class Game {
     }
   }
 
-  /** 沿路線走的怪每秒走多遠；橄欖球員血越少越快 */
+  /** 沿路線走的怪每秒走多遠；橄欖球員血越少越快，舞獅停一下撲一下 */
   paceOf(t: Target): number {
     if (!isMonster(t.kind)) return this.config.crate.pace;
-    const { pace = 0, charge = 0, hp } = this.config.monsters[t.kind];
+    const { pace = 0, charge = 0, hp, pounce } = this.config.monsters[t.kind];
+    if (pounce) return this.leaping(t) ? (pace * (pounce[0] + pounce[1])) / pounce[1] : 0;
     return pace * (1 + charge * (1 - t.hp / hp));
+  }
+
+  /** 舞獅正在往前撲 */
+  leaping(t: Target): boolean {
+    const pounce = isMonster(t.kind) ? this.config.monsters[t.kind].pounce : undefined;
+    return !!pounce && t.age % (pounce[0] + pounce[1]) >= pounce[0];
   }
 
   private updateBoss(inputs: readonly PlayerInput[]): void {
@@ -329,8 +339,8 @@ export class Game {
     if (boss.stage === 'tap') {
       for (const player of this.humans) {
         const input = inputs[player.index];
-        if (boss instanceof Octopus) {
-          const arm = boss.active && this.freeShot(player, input, this.config.octopus.rate) ? boss.shoot(input) : undefined;
+        if (boss instanceof Gallery) {
+          const arm = boss.active && this.freeShot(player, input, boss.rate) ? boss.shoot(input) : undefined;
           if (arm !== undefined) this.hitBoss(player, { arm });
         } else if (boss instanceof TeaBoss) for (let n = boss.strikes(input, DT); n > 0 && boss.active; n--) this.hitBoss(player);
       }
@@ -350,7 +360,7 @@ export class Game {
     this.events.push({ type: 'bossHit', player: player.index, hits: boss.hits, tickets, ...extra });
   }
 
-  /** 章魚燒和射氣球共用：不耗子彈的普通槍。按著而且冷卻到了才開一槍。 */
+  /** 章魚燒、花燈龍和射氣球共用：不耗子彈的普通槍。按著而且冷卻到了才開一槍。 */
   private freeShot(player: Player, input: PlayerInput | undefined, rate: number): input is PlayerInput {
     if (player.cooldown > 0) player.cooldown--;
     if (!input?.trigger || player.cooldown > 0) return false;
@@ -464,6 +474,7 @@ export class Game {
       const u = input.u + offset;
       const target = pickTarget(this.targets, u, input.v, this.config.aimRadius, this.config.camera);
       bullets.push(target ? { u, v: input.v, hit: target.id } : { u, v: input.v });
+      if (weapon === 'firework') this.sparkle(player, { u, v: input.v }, target);
       if (!target) continue;
       const near = !isMonster(target.kind) ? [] : weapon === 'lightning' ? this.chainFrom(target) : weapon === 'ice' ? this.freeze(player, target) : [];
       this.damage(player, target, spec.damage);
@@ -472,6 +483,13 @@ export class Game {
       shocked = true;
       this.shock(player, target);
     }
+  }
+
+  /** 煙火砲：打到哪裡就在哪裡炸開，沒打中怪也一樣 */
+  private sparkle(player: Player, at: Aim, hit: Target | undefined): void {
+    const { radius, damage } = this.config.firework;
+    this.events.push({ type: 'firework', player: player.index, ...at });
+    for (const t of inCircle(this.targets, at.u, at.v, radius, this.config.camera)) if (t !== hit) this.damage(player, t, damage);
   }
 
   /** 冰爆槍：打中的怪和附近幾隻一起結冰，回傳被波及的 */
@@ -495,7 +513,7 @@ export class Game {
 
   /** 附近最近的幾隻怪，不含自己 */
   private around(target: Target, radius: number, count: number): Target[] {
-    return within(this.targets, target, radius, this.config.street.depthScale).filter((t) => t !== target).slice(0, count);
+    return within(this.targets, target, radius, this.config.street).filter((t) => t !== target).slice(0, count);
   }
 
   private chainFrom(target: Target): Target[] {
@@ -522,7 +540,7 @@ export class Game {
       else this.giveWeapon(player, reward);
       return;
     }
-    const { tickets, burst } = this.config.monsters[kind];
+    const { tickets } = this.config.monsters[kind];
     player.ledger.add('tickets', kind, tickets);
     this.events.push({ type: 'kill', player: player.index, id, kind, tickets, x, y, dist });
     if (!player.ally || this.fighting) this.jackpot.grow();
@@ -530,7 +548,7 @@ export class Game {
       this.events.push({ type: 'boss', stage: 'broken' });
       this.lightLamp(this.humans[0]!);
     }
-    if (burst) this.blasts.push({ player, byRocket, x, y, dist, left: this.config.explosion.delay });
+    this.goOff(player, target, kind, byRocket);
     if (player.ally) return;
     if (!byRocket) player.launcher.add(tickets);
     if (!player.mission.count(kind)) return;
@@ -538,6 +556,21 @@ export class Game {
     player.ledger.add('tickets', 'mission', bonus);
     this.events.push({ type: 'mission', player: player.index, tickets: bonus });
     this.lightLamp(player);
+  }
+
+  /** 有些怪打倒後還會爆炸，或著火掉下來 */
+  private goOff(player: Player, { x, y, dist, walk }: Target, kind: MonsterKind, byRocket: boolean): void {
+    const { burst, crackle, drops } = this.config.monsters[kind];
+    const { explosion, crackle: string, drop } = this.config;
+    const at = { player, byRocket, x, y, dist };
+    if (burst) this.blasts.push({ ...at, left: explosion.delay, radius: explosion.radius, damage: explosion.damage });
+    if (crackle) string.radius.forEach((radius, i) => this.blasts.push({ ...at, left: explosion.delay + i * string.gap, radius, damage: string.damage, small: true }));
+    if (!drops) return;
+    // 天燈從哪裡升空，底下的地面就是那個高度
+    const ground = walk?.path[0]?.y ?? 0;
+    const left = Math.max(0.1, (y - ground) / drop.speed);
+    this.blasts.push({ ...at, y: ground, left, radius: drop.radius, damage: drop.damage, small: true });
+    this.events.push({ type: 'fall', x, y, dist, ground, seconds: left });
   }
 
   /** 河豚越打越大 */
@@ -552,7 +585,6 @@ export class Game {
 
   private updateBlasts(): void {
     if (this.blasts.length === 0) return;
-    const { damage, radius } = this.config.explosion;
     const due: Blast[] = [];
     for (const b of this.blasts) {
       b.left -= DT;
@@ -561,8 +593,8 @@ export class Game {
     if (due.length === 0) return;
     this.blasts = this.blasts.filter((b) => b.left > 0);
     for (const b of due) {
-      this.events.push({ type: 'explode', x: b.x, y: b.y, dist: b.dist });
-      for (const t of within(this.targets, b, radius, this.config.street.depthScale)) this.damage(b.player, t, damage, b.byRocket);
+      this.events.push({ type: 'explode', x: b.x, y: b.y, dist: b.dist, ...(b.small && { small: b.radius }) });
+      for (const t of within(this.targets, b, b.radius, this.config.street)) this.damage(b.player, t, b.damage, b.byRocket);
     }
   }
 

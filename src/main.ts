@@ -9,6 +9,7 @@ import { $, Hud, type Tally } from './view/hud';
 import { layoutFor, toAim } from './view/layout';
 import { StreetScene } from './view/scene';
 import { drawHarbor } from './view/harbor';
+import { drawHill } from './view/hill';
 import { drawStation } from './view/station';
 import { drawStreet, streetViewBox } from './view/street';
 import { createArt, FONT } from './view/textures';
@@ -22,9 +23,9 @@ type Mode = 'title' | 'playing' | 'paused' | 'result';
 const newTally = () => Object.fromEntries([...Object.keys(CONFIG.monsters), 'crate'].map((kind) => [kind, 0])) as Tally;
 
 const PLACES = Object.keys(SCENES) as SceneId[];
-const BACKDROPS: Record<SceneId, () => string> = { street: drawStreet, harbor: drawHarbor, station: drawStation };
+const BACKDROPS: Record<SceneId, () => string> = { street: drawStreet, harbor: drawHarbor, station: drawStation, hill: drawHill };
 /** 夜市大街沿用只有一個場景時的名稱，舊紀錄才會留著 */
-const BEST_KEYS: Record<SceneId, string> = { street: 'best', harbor: 'best.harbor', station: 'best.station' };
+const BEST_KEYS: Record<SceneId, string> = { street: 'best', harbor: 'best.harbor', station: 'best.station', hill: 'best.hill' };
 
 class App {
   private mode: Mode = 'title';
@@ -181,7 +182,7 @@ class App {
         case 'empty': sound.play('empty'); break;
         case 'hit': sound.play('hit'); break;
         case 'kill': this.tally[e.kind]++; sound.play(e.tickets >= 4 ? 'bigKill' : 'kill'); break;
-        case 'explode': sound.play('explode'); break;
+        case 'explode': sound.play(e.small ? 'cracker' : 'explode'); break;
         case 'open': this.tally.crate++; if (e.reward === 'ammo') sound.play('ammo'); break;
         case 'weapon': if (e.weapon !== 'pistol') sound.play('weapon'); break;
         case 'aim': sound.play('aim'); break;
@@ -190,7 +191,11 @@ class App {
         case 'bossHit': sound.play('tap'); break;
         case 'mission': sound.play('mission'); break;
         case 'shock': sound.play('shock'); break;
-        case 'train': if (e.stage !== 'away') sound.play(({ arrive: 'trainIn', open: 'trainOpen', leave: 'trainOut' } as const)[e.stage]); break;
+        case 'train':
+          if (this.place === 'hill') {
+            if (e.stage === 'open') sound.play('sky');
+          } else if (e.stage !== 'away') sound.play(({ arrive: 'trainIn', open: 'trainOpen', leave: 'trainOut' } as const)[e.stage]);
+          break;
         case 'boss':
           if (e.stage === 'enter') {
             sound.play('boss');
@@ -267,7 +272,7 @@ class App {
 async function boot(): Promise<void> {
   $('street').innerHTML = drawStreet();
   // 字型載不到就用系統字型，不讓玩家乾等
-  const font = document.fonts.load(FONT.replace('%', '40'), '+0123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成射氣球收攤大獎冰算命仙登場！').catch(() => undefined);
+  const font = document.fonts.load(FONT.replace('%', '40'), '+0123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成射氣球收攤大獎冰算命仙登場煙火砲！').catch(() => undefined);
   await Promise.race([font, new Promise((done) => setTimeout(done, 2500))]);
   const scene = new StreetScene(await createArt());
   scene.onReady = () => {

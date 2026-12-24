@@ -1,4 +1,4 @@
-import type { WeaponKind } from '../config';
+import { CONFIG, type WeaponKind } from '../config';
 
 /** 用線條畫的東西：準星、導彈瞄準圈、火箭環、閃電。座標都是畫面像素。 */
 type Graphics = Phaser.GameObjects.Graphics;
@@ -11,6 +11,8 @@ const RETICLES: Record<WeaponKind, { hw: number; hh: number; color: number }> = 
   shotgun: { hw: 92, hh: 26, color: 0xff9d5a },
   lightning: { hw: 32, hh: 32, color: 0xc79bff },
   ice: { hw: 40, hh: 40, color: 0x8fe4ff },
+  // 圈就是煙火炸開的範圍
+  firework: { hw: CONFIG.firework.radius, hh: CONFIG.firework.radius, color: 0xff9fd0 },
 };
 
 /** left：強力武器剩餘比例；empty：沒子彈 */
@@ -27,7 +29,7 @@ export function drawReticle(g: Graphics, { x, y }: Point, k: number, weapon: Wea
     g.lineBetween(x - hw - tick, y, x - hw + tick, y);
     g.lineBetween(x + hw - tick, y, x + hw + tick, y);
   }
-  if (weapon === 'pistol' || weapon === 'lightning' || weapon === 'ice') g.fillStyle(color, 1).fillCircle(x, y, 3 * k);
+  if (weapon === 'pistol' || weapon === 'lightning' || weapon === 'ice' || weapon === 'firework') g.fillStyle(color, 1).fillCircle(x, y, 3 * k);
   if (weapon === 'pistol') return;
   const [bw, bh, by] = [92 * k, 13 * k, y + hh + 18 * k];
   g.fillStyle(INK, 0.9).fillRoundedRect(x - bw / 2, by, bw, bh, bh / 2);

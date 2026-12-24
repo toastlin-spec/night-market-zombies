@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { CONFIG } from '../config';
 import type { Octopus } from '../core/boss';
 import { toScreen, type Layout } from './layout';
-import { OCTO_ART, TAKO_ART } from './textures';
+import { ART, OCTO_ART } from './textures';
 
 /** 身體中心在準星平面上的位置 */
 const BODY = { u: 0, v: 130 };
@@ -69,7 +69,7 @@ export class OctopusView {
     place(this.arms, 0, 0, 1 / OCTO_ART.scale);
     const bounce = this.squash * 0.12 + Math.sin(this.time * 6) * 0.012;
     const hurt = this.squash > 0.3 || (!active && this.broken);
-    place(this.body, BODY.u, BODY.v + Math.sin(this.time * 3) * 4, 1 / OCTO_ART.scale)
+    place(this.body, BODY.u, BODY.v + Math.sin(this.time * 3) * 4, 1 / ART.scale)
       .setTexture(hurt ? 'octo-body-hurt' : 'octo-body')
       .setRotation(Math.sin(this.time * (boss.stage === 'enter' ? 16 : 4)) * 0.05);
     this.body.setScale(this.body.scaleX * (1 + bounce), this.body.scaleY * (1 - bounce));
@@ -80,7 +80,7 @@ export class OctopusView {
       const lit = this.lit[i]!;
       // 快要縮回去時閃爍
       const fading = on && arm.left < 0.45 && Math.sin(arm.left * 42) > 0.2;
-      place(this.balls[i]!, arm.u, arm.v, (0.62 + 0.46 * lit) / TAKO_ART.scale).setTexture(on ? 'tako' : 'tako-dim');
+      place(this.balls[i]!, arm.u, arm.v, (0.62 + 0.46 * lit) / ART.scale).setTexture(on ? 'tako' : 'tako-dim');
       place(this.glows[i]!, arm.u, arm.v, 0.62 + Math.sin(this.time * 9 + i) * 0.03).setAlpha(alpha * lit * (fading ? 0.35 : 0.95));
     });
   }

@@ -1,4 +1,4 @@
-// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station]
+// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill]
 // 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -169,7 +169,7 @@ async function phone(name, device, place) {
   await until(page, () => !window.app.game.players[0].launcher.busy);
   await page.evaluate(() => { window.app.game.boss.clock = 45; });
   await until(page, () => window.app.game.boss.stage === 'tap');
-  if (place === 'harbor') await takoyaki(page, name, async (x, y) => {
+  if (place === 'harbor') await gallery(page, name, async (x, y) => {
     finger = { x, y: y + 80, id: 1 };
     if (finger.y >= height) check(`${name}：手指碰得到每一顆章魚燒`, false, `${finger.y}`);
     await touch('touchMove', [finger]);
@@ -235,27 +235,33 @@ async function overlap(page, name) {
   check(`${name}：計分元件互不重疊`, clash.length === 0, clash.join(' '));
 }
 
-/** 用真的滑鼠或手指打章魚燒魔王：看到亮的就移過去 */
-async function takoyaki(page, name, move, press, letGo) {
-  await overlap(page, `${name}（章魚燒魔王）`);
+/** 用真的滑鼠或手指打章魚燒魔王或花燈龍：看到亮的就移過去 */
+async function gallery(page, name, move, press, letGo) {
+  const boss = await page.evaluate(() => (window.app.game.config.boss.kind === 'dragon' ? '花燈龍' : '章魚燒魔王'));
+  await overlap(page, `${name}（${boss}）`);
   const read = () => page.evaluate(() => { const { boss: b, players: [p], jackpot: j } = window.app.game; return { hits: b.hits, from: p.ledger.bySource('tickets'), lamps: j.lamps }; });
-  // 每一顆都要看得到、點得到，沒有被計分元件蓋住
+  // 每一個位置都要看得到、手指也碰得到（手指在準星下方 80 像素），沒有被計分元件蓋住
   const hidden = await page.evaluate(() => {
-    const { game: { config: { octopus: o } }, scene: { layout: l, density } } = window.app;
+    const { game: { boss: b, config: c }, scene: { layout: l, density } } = window.app;
+    const dragon = c.boss.kind === 'dragon';
+    const { swum } = b;
+    const spots = dragon ? Array.from({ length: 600 }, (_, i) => { b.swum = i / 10; return b.spot(-1); }) : c.octopus.spots;
+    b.swum = swum;
+    const { r: size } = dragon ? c.dragon : c.octopus;
     const boxes = ['#mission', '#best', '#tools', '#special', '#coin', '#panel'].map((id) => document.querySelector(id)).filter((el) => getComputedStyle(el).visibility === 'visible').map((el) => el.getBoundingClientRect());
-    return o.spots.filter(({ u, v }) => {
-      const [x, y, r] = [(l.cx + u * l.k) / density, (l.cy + v * l.k) / density, (o.r * l.k) / density];
-      return x - r < 0 || x + r > innerWidth || y + r > innerHeight || boxes.some((b) => x + r > b.left && x - r < b.right && y + r > b.top && y - r < b.bottom);
+    return spots.filter(({ u, v }) => {
+      const [x, y, r] = [(l.cx + u * l.k) / density, (l.cy + v * l.k) / density, (size * l.k) / density];
+      return x - r < 0 || x + r > innerWidth || y + 80 > innerHeight || boxes.some((b) => x + r > b.left && x - r < b.right && y + r > b.top && y - r < b.bottom);
     }).length;
   });
-  check(`${name}：八顆章魚燒都沒有被蓋住`, hidden === 0, `${hidden} 顆被蓋住`);
+  check(`${name}：${boss}要射的地方都沒有被蓋住`, hidden === 0, `${hidden} 處被蓋住`);
   const a = await read();
   await watch(page);
   let held = false;
   while (true) {
     const next = await page.evaluate(() => {
       const { game: { boss: b }, scene: { layout: l, density } } = window.app;
-      const arm = b.stage === 'tap' && b.arms.find((x) => x.left > 0.2);
+      const arm = b.stage === 'tap' && (b.arms ? b.arms.find((x) => x.left > 0.2) : b.open[0]);
       return b.active ? arm ? { x: (l.cx + arm.u * l.k) / density, y: (l.cy + arm.v * l.k) / density } : 'wait' : null;
     });
     if (!next) break;
@@ -264,7 +270,7 @@ async function takoyaki(page, name, move, press, letGo) {
   }
   await letGo();
   const b = await ended(page);
-  check(`${name}：射中 10 顆擊破章魚燒魔王，不耗子彈、街道停住`, b.hits === 10 && await still(page), `${b.hits} 顆`);
+  check(`${name}：射中 10 個擊破${boss}，不耗子彈、街道停住`, b.hits === 10 && await still(page), `${b.hits} 個`);
   const gain = Object.fromEntries(Object.entries(b.from).map(([k, n]) => [k, n - (a.from[k] ?? 0)]).filter(([, n]) => n));
   check(`${name}：得 25 張並點亮一盞燈`, gain.boss === 25 && b.lamps === a.lamps + 1, `${JSON.stringify(gain)}，燈 ${b.lamps} 盞`);
 }
@@ -283,7 +289,7 @@ async function travel() {
   await ready();
   check('舊的最佳紀錄歸夜市大街', (await record('street')) === '最佳 438 張' && (await record('harbor')) === '還沒玩過');
   const fresh = () => page.evaluate(() => [...document.querySelectorAll('.card.new')].map((el) => el.id).join());
-  check('還沒玩過的車站有「新」標記', (await fresh()) === 'go-station');
+  check('還沒玩過的山城有「新」標記', (await fresh()) === 'go-hill');
   await page.click('#go-harbor');
   await wait(1200);
   const kinds = await page.evaluate(() => [...new Set(window.app.game.targets.map((t) => t.kind))].sort().join());
@@ -294,14 +300,14 @@ async function travel() {
   check('漁港：螃蟹橫越街道後離場', true);
   await page.evaluate(() => { const g = window.app.game; g.boss.clock = 45; g.players[0].launcher.charge = 0; });
   await page.waitForFunction(() => window.app.game.boss.stage === 'tap', null, { timeout: 15000, polling: 30 });
-  await takoyaki(page, '電腦', (x, y) => page.mouse.move(x, y), () => page.mouse.down(), () => page.mouse.up());
+  await gallery(page, '電腦', (x, y) => page.mouse.move(x, y), () => page.mouse.down(), () => page.mouse.up());
   await page.evaluate(() => { const g = window.app.game, l = g.players[0].ledger; g.jackpot.lamps = 0; l.spend('coins', 'test', l.coins); l.spend('ammo', 'test', l.ammo); });
   await settled(page);
   const got = Number(await page.textContent('#result-tickets'));
   const names = await page.$$eval('#result-list small', (els) => els.map((el) => el.textContent).join());
   check('漁港：結算列出漁港的怪', names === '上班族,螃蟹,河豚,大胃王,箱子', names);
   await page.click('#switch');
-  check('換場景：回到選單，紀錄分開', (await record('harbor')) === `最佳 ${got} 張` && (await record('street')) === '最佳 438 張' && (await fresh()) === 'go-station', `漁港 ${got}`);
+  check('換場景：回到選單，紀錄分開', (await record('harbor')) === `最佳 ${got} 張` && (await record('street')) === '最佳 438 張' && (await fresh()) === 'go-hill', `漁港 ${got}`);
   await page.click('#go-street');
   await wait(600);
   const back = await page.evaluate(() => ({ kinds: window.app.game.targets.map((t) => t.kind).join(), boss: window.app.game.config.boss.kind, best: document.getElementById('best-value').textContent }));
@@ -320,7 +326,7 @@ async function small(name, viewport) {
   await page.tap('#go-harbor');
   await page.evaluate(() => { window.app.game.boss.clock = 45; window.app.controls.trigger = true; });
   await page.waitForFunction(() => window.app.game.boss.stage === 'tap', null, { timeout: 15000, polling: 30 });
-  await takoyaki(page, name, (x, y) => page.evaluate(([a, b]) => Object.assign(window.app.controls, { x: a, y: b }), [x, y]), async () => undefined, () => page.evaluate(() => { window.app.controls.trigger = false; }));
+  await gallery(page, name, (x, y) => page.evaluate(([a, b]) => Object.assign(window.app.controls, { x: a, y: b }), [x, y]), async () => undefined, () => page.evaluate(() => { window.app.controls.trigger = false; }));
   await page.evaluate(() => { const g = window.app.game, l = g.players[0].ledger; g.jackpot.lamps = 0; l.spend('coins', 'test', l.coins); l.spend('ammo', 'test', l.ammo); });
   await settled(page);
   out = await fits('#result, #result li, #again, #switch');
@@ -412,6 +418,56 @@ async function station(name, options) {
   check(`${name}：換回夜市大街沒有殘留`, clean.train === '' && clean.bars === 0 && clean.ice === 0 && !clean.station && clean.cam === '{"eye":470,"tilt":0}', JSON.stringify(clean));
   check(`${name}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join(' / '));
   if (portrait) await page.screenshot({ path: `${out}/station-portrait.png` });
+}
+
+/** 山城燈會：天燈齊放、礦車、煙火砲、花燈龍，結束後換場景不殘留 */
+async function hill(name, options) {
+  const page = await open(options);
+  await page.click('#go-hill');
+  await wait(400);
+  const until = (test) => page.waitForFunction(test, null, { timeout: 20000, polling: 20 });
+  const seen = await page.evaluate(() => ({ kinds: [...new Set(window.app.game.targets.map((t) => t.kind))], walk: window.app.game.targets.every((t) => t.walk || t.kind === 'airdrop') }));
+  check(`${name}：山城的怪都沿著路線走`, seen.walk && seen.kinds.length > 1, seen.kinds.join());
+
+  // 天燈齊放：每個起點各放出兩盞，畫面上不會出現列車
+  await page.evaluate(() => { const { game } = window.app; const enter = game.enter; window.sky = []; game.enter = function (kind, route, t) { if (route.door) window.sky.push(kind); return enter.call(this, kind, route, t); }; });
+  await until(() => window.app.game.train.stage === 'leave');
+  const sky = await page.evaluate(() => { const { config } = window.app.game; return { got: window.sky.join(), want: Array(config.routes.filter((r) => r.door).length * config.train.crowd).fill('lantern').join(), train: window.app.scene.train.drawn }; });
+  check(`${name}：天燈齊放`, sky.got === sky.want && sky.train === '', `${sky.got.split(',').length} 盞`);
+
+  // 煙火砲：對著人多的地方打，一發傷到好幾隻
+  await page.evaluate(() => { const g = window.app.game; g.giveWeapon(g.players[0], 'firework'); window.most = 0; const { sparkle } = g; g.sparkle = function (player, at, hit) { const hp = new Map(this.targets.map((t) => [t, t.hp])); sparkle.call(this, player, at, hit); window.most = Math.max(window.most, [...hp].filter(([t, n]) => t.hp < n).length + (hit ? 1 : 0)); }; });
+  // 在街道中央按下；怪可能剛好在投幣鈕底下
+  await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2);
+  await page.mouse.down();
+  for (let i = 0; i < 50; i++) {
+    const p = await target(page);
+    if (p) await page.mouse.move(p.x, p.y);
+    if ((await state(page)).weapon !== 'firework') break;
+    await wait(50);
+  }
+  await page.mouse.up();
+  const most = await page.evaluate(() => window.most);
+  check(`${name}：煙火砲一發傷到好幾隻`, most >= 3, `最多 ${most} 隻`);
+  const carts = await page.evaluate(() => { const g = window.app.game; g.enter('crate', g.config.routes.find((r) => r.kinds.includes('crate')), 0.5); return new Promise((done) => setTimeout(() => done([...window.app.scene.actors.values()].filter((a) => a.kind === 'crate').map((a) => a.art)), 200)); });
+  check(`${name}：箱子裝在礦車上`, carts.length > 0 && carts.every((a) => a === 'cart'), `${carts.length} 台`);
+
+  await page.evaluate(() => { const g = window.app.game; g.boss.clock = 45; g.players[0].launcher.charge = 0; g.players[0].sinceShot = 0; });
+  await until(() => window.app.game.boss.stage === 'tap');
+  await gallery(page, name, (x, y) => page.mouse.move(x, y), () => page.mouse.down(), () => page.mouse.up());
+
+  await page.evaluate(() => { const g = window.app.game, l = g.players[0].ledger; g.jackpot.lamps = 0; l.spend('coins', 'test', l.coins); l.spend('ammo', 'test', l.ammo); });
+  await settled(page);
+  const names = await page.$$eval('#result-list small', (els) => els.map((el) => el.textContent).join());
+  check(`${name}：結算列出山城的怪`, names === '遊客,天燈怪,礦工,鞭炮人,高蹺人,舞獅,大胃王,礦車', names);
+  const lost = await page.evaluate(() => [...document.querySelectorAll('#result, #result li, #again, #switch')].filter((el) => { const b = el.getBoundingClientRect(); return b.left < 0 || b.right > innerWidth || b.top < 0 || b.bottom > innerHeight + 1; }).length);
+  check(`${name}：結算放得下`, lost === 0, `${lost} 個`);
+  await page.click('#switch');
+  await page.click('#go-street');
+  await wait(900);
+  const clean = await page.evaluate(() => { const { game, scene } = window.app; return { cam: JSON.stringify(game.config.camera), hill: [...scene.actors.values()].filter((a) => a.art === 'cart' || ['tourist', 'lantern', 'miner', 'cracker', 'stilt', 'lion'].includes(a.kind)).length, dragon: scene.children.list.filter((o) => o.visible && /^dragon/.test(o.texture?.key ?? '')).length }; });
+  check(`${name}：換回夜市大街沒有殘留`, clean.hill === 0 && clean.dragon === 0 && clean.cam === '{"eye":470,"tilt":0}', JSON.stringify(clean));
+  check(`${name}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join(' / '));
 }
 
 /** 用真的滑鼠或手指射氣球：一排一排掃過去 */
@@ -560,6 +616,7 @@ const groups = {
   special: [specials, pixels, blocked],
   harbor: [travel, () => small('直式小螢幕', { width: 375, height: 553 }), () => small('橫式', { width: 750, height: 342 }), () => small('平板', { width: 768, height: 1024 })],
   station: [() => station('車站電腦', { viewport: { width: 1280, height: 720 } }), () => station('車站直式', { viewport: { width: 375, height: 553 } }), () => station('車站小螢幕', { viewport: { width: 667, height: 375 } })],
+  hill: [() => hill('山城電腦', { viewport: { width: 1280, height: 720 } }), () => hill('山城直式', { viewport: { width: 375, height: 553 } }), () => hill('山城小螢幕', { viewport: { width: 667, height: 375 } })],
 };
 for (const [name, jobs] of Object.entries(groups)) {
   if (only && only !== name) continue;

@@ -42,8 +42,8 @@ export function pickTarget(targets: readonly Target[], u: number, v: number, rad
 }
 
 /** 範圍內的怪物，由近到遠。箱子和空投不算。 */
-export function within(targets: readonly Target[], at: Pick<Spot, 'x' | 'dist'>, radius: number, depthScale: number): Target[] {
-  const gap = (t: Target) => Math.hypot(t.x - at.x, (t.dist - at.dist) * depthScale);
+export function within(targets: readonly Target[], at: Spot, radius: number, { depthScale, rise }: Pick<GameConfig['street'], 'depthScale' | 'rise'>): Target[] {
+  const gap = (t: Target) => Math.hypot(t.x - at.x, (t.y - at.y) * rise, (t.dist - at.dist) * depthScale);
   return targets.filter((t) => isMonster(t.kind) && gap(t) <= radius).sort((a, b) => gap(a) - gap(b));
 }
 

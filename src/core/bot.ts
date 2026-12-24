@@ -1,5 +1,5 @@
 import type { TargetKind } from '../config';
-import { Octopus } from './boss';
+import { Gallery } from './boss';
 import type { Game, Player } from './game';
 import { centerOf, inCircle, isMonster, project, WAIST } from './geometry';
 import { createRng, type Rng } from './rng';
@@ -10,7 +10,7 @@ const ROCKET_SECONDS = 2;
 const TAPS_PER_SECOND = 6;
 /** 射氣球時各排的命中率倍數：下排大、上排小又會動 */
 const BALLOON_EASE = [1.3, 1, 0.6];
-/** 打章魚燒時，每一槍都得先看到、再移過去；跑得快的怪也比較難打中 */
+/** 打章魚燒和花燈龍時，每一槍都得先看到、再移過去；跑得快的怪也比較難打中 */
 const ARM_EASE = 0.45;
 const FAST_EASE = 0.75;
 const FAST = new Set<TargetKind>(['crab', 'dog', 'taxi']);
@@ -27,8 +27,8 @@ export class Bot {
 
   input(game: Game, player: Player): PlayerInput {
     const coin = player.ledger.ammo === 0;
-    if (game.boss instanceof Octopus && game.boss.active) {
-      if (player.cooldown <= 1) this.aim = this.rng() < this.accuracy * ARM_EASE ? game.boss.arms.find((a) => a.left > 0) ?? MISS : MISS;
+    if (game.boss instanceof Gallery && game.boss.active) {
+      if (player.cooldown <= 1) this.aim = this.rng() < this.accuracy * ARM_EASE ? game.boss.open[0] ?? MISS : MISS;
       return { u: this.aim.u, v: this.aim.v, trigger: true, coin };
     }
     if (game.boss.active) {

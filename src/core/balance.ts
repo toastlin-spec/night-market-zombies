@@ -1,4 +1,4 @@
-import type { GameConfig, WeaponKind } from '../config';
+import { CONFIG, type GameConfig, type WeaponKind } from '../config';
 import { Bot } from './bot';
 import { Game } from './game';
 
@@ -30,9 +30,8 @@ export interface Report {
 export function simulate(accuracy: number, games: number, config?: GameConfig): Report {
   const times: number[] = [];
   const sum = { tickets: 0, guns: 0, rockets: 0, bosses: 0, missions: 0, challenges: 0, wins: 0, reached: 0, jackpotTickets: 0, allyTickets: 0, rocketTickets: 0, bossTickets: 0 };
-  const held: Record<WeaponKind, { time: number; won: number }> = {
-    pistol: { time: 0, won: 0 }, gatling: { time: 0, won: 0 }, shotgun: { time: 0, won: 0 }, lightning: { time: 0, won: 0 }, ice: { time: 0, won: 0 },
-  };
+  const guns = Object.keys(CONFIG.weapons) as WeaponKind[];
+  const held = Object.fromEntries(guns.map((w) => [w, { time: 0, won: 0 }])) as Record<WeaponKind, { time: number; won: number }>;
   for (let seed = 1; seed <= games; seed++) {
     const game = new Game({ seed, allies: 3, ...(config && { config }) });
     const player = game.players[0]!;
@@ -71,7 +70,6 @@ export function simulate(accuracy: number, games: number, config?: GameConfig): 
     sum.allyTickets += mates.reduce((n, p) => n + p.ledger.tickets, 0) / mates.length;
   }
   times.sort((a, b) => a - b);
-  const rate = (w: WeaponKind) => held[w].won / held[w].time;
   return {
     seconds: times.reduce((a, b) => a + b, 0) / games,
     shortest: times[Math.floor(games * 0.1)]!,
@@ -88,6 +86,6 @@ export function simulate(accuracy: number, games: number, config?: GameConfig): 
     allyTickets: sum.allyTickets / games,
     perRocket: sum.rocketTickets / sum.rockets,
     perBoss: sum.bossTickets / sum.bosses,
-    rate: { pistol: rate('pistol'), gatling: rate('gatling'), shotgun: rate('shotgun'), lightning: rate('lightning'), ice: rate('ice') },
+    rate: Object.fromEntries(guns.map((w) => [w, held[w].won / held[w].time])) as Record<WeaponKind, number>,
   };
 }

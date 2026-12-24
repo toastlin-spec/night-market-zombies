@@ -1,8 +1,8 @@
 /** 音效全部即時合成，不需要音檔。瀏覽器規定要在點擊後才能出聲，所以由 unlock 建立。 */
 export type SoundName =
-  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'shock' | 'trainIn' | 'trainOpen' | 'trainOut' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record';
+  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework' | 'cracker' | 'sky' | 'shock' | 'trainIn' | 'trainOpen' | 'trainOut' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record';
 
-const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25, tap: 0.04, shock: 0.12 };
+const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25, tap: 0.04, shock: 0.12, cracker: 0.06 };
 
 export class Sound {
   private ctx: AudioContext | undefined;
@@ -53,6 +53,9 @@ export class Sound {
       case 'shotgun': this.hiss(0.2, 1900, 160, 0.6); this.tone('sawtooth', 190, 45, 0.14, 0.26); break;
       case 'lightning': this.hiss(0.12, 9000, 2600, 0.22); this.tone('sawtooth', 1700, 180, 0.13, 0.12); this.tone('square', 900, 1500, 0.06, 0.06, 0.04); break;
       case 'ice': this.hiss(0.14, 9000, 4200, 0.2); [1568, 2093, 2637].forEach((f, i) => this.tone('sine', f, f * 0.96, 0.16, 0.09, i * 0.035)); break;
+      case 'firework': this.hiss(0.32, 5200, 500, 0.42); this.tone('sine', 520, 1500, 0.1, 0.12); [1760, 2349, 1976].forEach((f, i) => this.tone('triangle', f, f * 0.7, 0.14, 0.07, 0.08 + i * 0.04)); break;
+      case 'cracker': this.hiss(0.16, 4200, 300, 0.6); this.tone('square', 260, 70, 0.08, 0.2); break;
+      case 'sky': [523, 587, 784, 880, 1175].forEach((f, i) => this.tone('sine', f, f, 0.5, 0.13, i * 0.13)); break;
       case 'shock': this.hiss(0.1, 8000, 3000, 0.16); this.tone('sawtooth', 240, 1400, 0.1, 0.09); break;
       case 'trainIn': this.hiss(1.5, 260, 900, 0.32); this.tone('sawtooth', 70, 52, 1.4, 0.12); break;
       case 'trainOpen': [784, 659, 523].forEach((f, i) => this.tone('sine', f, f, 0.3, 0.14, i * 0.17)); break;

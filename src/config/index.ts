@@ -1,13 +1,15 @@
+import { HILL_ROUTES } from './hill';
 import { floor, ROOM, ROUTES, STATION_CAMERA, STATION_DEPTH, type Route } from './station';
 
 /** 所有遊戲數值。調整平衡只改這裡，改完跑 `npm run balance`。 */
 
-export type MonsterKind = 'office' | 'rider' | 'gas' | 'fat' | 'crab' | 'puffer' | 'lady' | 'dog' | 'bomb' | 'taxi' | 'rugby' | 'seer';
+export type MonsterKind = 'office' | 'rider' | 'gas' | 'fat' | 'crab' | 'puffer' | 'lady' | 'dog' | 'bomb' | 'taxi' | 'rugby' | 'seer'
+  | 'tourist' | 'lantern' | 'miner' | 'cracker' | 'stilt' | 'lion';
 export type TargetKind = MonsterKind | 'crate' | 'airdrop';
-export type SpecialWeapon = 'gatling' | 'shotgun' | 'lightning' | 'ice';
+export type SpecialWeapon = 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework';
 export type WeaponKind = 'pistol' | SpecialWeapon;
-export type BossKind = 'tea' | 'octopus' | 'seer';
-export type SceneId = 'street' | 'harbor' | 'station';
+export type BossKind = 'tea' | 'octopus' | 'seer' | 'dragon';
+export type SceneId = 'street' | 'harbor' | 'station' | 'hill';
 
 interface Body {
   hp: number;
@@ -29,6 +31,12 @@ export interface MonsterSpec extends Body {
   pace?: number;
   group?: number;
   charge?: number;
+  /** 走走停停：停幾秒、撲幾秒；平均下來仍是 pace 的速度 */
+  pounce?: [rest: number, leap: number];
+  /** 打倒後連炸好幾次，一次比一次遠 */
+  crackle?: boolean;
+  /** 打倒後著火掉到地上，燒到底下的怪 */
+  drops?: boolean;
 }
 export interface WeaponSpec {
   /** 每秒射擊次數；每次扣 1 發子彈 */
@@ -38,7 +46,7 @@ export interface WeaponSpec {
   damage: number;
 }
 
-/** 列車的時刻，單位是秒；first 是開局後多久進站，crowd 是每個車門放出幾隻 */
+/** 定時放出一批怪：車站是列車開門，山城是天燈齊放。單位是秒；first 是開局後多久來，crowd 是每個門放出幾隻 */
 export interface TrainSpec { first: number; away: number; arrive: number; open: number; leave: number; crowd: number }
 
 export const CONFIG = {
@@ -49,8 +57,8 @@ export const CONFIG = {
 
   /** 鏡頭：eye 是離地高度，tilt 是地平線往上移多少。正面看的場景 tilt 是 0 */
   camera: { eye: 470, tilt: 0 },
-  /** depthScale：深度 1 相當於多少橫向單位，計算爆炸和閃電的範圍時使用 */
-  street: { far: 3.6, near: 0.9, halfWidth: 430, depthScale: 700 },
+  /** depthScale：深度 1 相當於多少橫向單位，計算爆炸和閃電的範圍時使用。rise：高度差算進範圍的比例，有怪在天上飄的場景才是 1 */
+  street: { far: 3.6, near: 0.9, halfWidth: 430, depthScale: 700, rise: 0 },
 
   spawn: {
     every: 0.33,
@@ -79,6 +87,12 @@ export const CONFIG = {
     taxi: { hp: 8, tickets: 4, cross: Infinity, pace: 280, w: 280, h: 260 },
     rugby: { hp: 10, tickets: 5, cross: Infinity, pace: 95, charge: 3.5, w: 200, h: 310 },
     seer: { hp: 24, tickets: 12, cross: Infinity, w: 220, h: 400 },
+    tourist: { hp: 2, tickets: 1, cross: Infinity, pace: 150, w: 130, h: 264 },
+    lantern: { hp: 4, tickets: 2, cross: Infinity, pace: 125, w: 140, h: 190, drops: true },
+    miner: { hp: 6, tickets: 3, cross: Infinity, pace: 115, w: 150, h: 268 },
+    cracker: { hp: 8, tickets: 4, cross: Infinity, pace: 140, w: 140, h: 282, crackle: true },
+    stilt: { hp: 8, tickets: 4, cross: Infinity, pace: 165, w: 130, h: 325 },
+    lion: { hp: 12, tickets: 6, cross: Infinity, pace: 150, pounce: [0.7, 0.6], w: 260, h: 230 },
   } as Record<MonsterKind, MonsterSpec>,
 
   /** 箱子和空投的 every 是開槍秒數（每一槍的冷卻時間加總）。停火不會有補給，才不能靠等補給一直玩 */
@@ -91,10 +105,11 @@ export const CONFIG = {
     shotgun: { rate: 2.5, bullets: [-75, -45, -15, 0, 15, 45, 75], damage: 1 },
     lightning: { rate: 3, bullets: [0], damage: 2 },
     ice: { rate: 3, bullets: [0], damage: 2 },
+    firework: { rate: 3, bullets: [0], damage: 2 },
   } as Record<WeaponKind, WeaponSpec>,
   /** 強力武器的持續秒數與附贈子彈；guns 是抽獎箱，放兩份就有兩倍機會 */
   special: {
-    seconds: 8, ammo: { gatling: 15, shotgun: 10, lightning: 10, ice: 10 } as Record<SpecialWeapon, number>,
+    seconds: 8, ammo: { gatling: 15, shotgun: 10, lightning: 10, ice: 10, firework: 10 } as Record<SpecialWeapon, number>,
     guns: ['gatling', 'shotgun', 'lightning'] as SpecialWeapon[],
   },
   /** 閃電槍打中怪之後，再電到附近幾隻 */
@@ -102,7 +117,14 @@ export const CONFIG = {
   /** 冰爆槍打中怪之後，附近幾隻一起扣血、結冰 */
   ice: { radius: 260, count: 5, damage: 1, seconds: 2.5 },
 
+  /** 煙火砲：打到哪裡就在哪裡炸開。radius 是準星平面上的圈（畫面高 720 時的像素），圈內的怪都扣 damage */
+  firework: { radius: 58, damage: 1 },
+
   explosion: { damage: 4, radius: 320, delay: 0.15 },
+  /** 鞭炮人：每隔 gap 秒炸一次，範圍依序是 radius */
+  crackle: { damage: 2, gap: 0.22, radius: [150, 240, 330] },
+  /** 天燈怪：著火後每秒掉多遠，落地時燒到多大範圍 */
+  drop: { damage: 2, speed: 900, radius: 195 },
 
   /** 狂熱導彈：need 是充滿所需彩票，guard 是剛切換時放開不算的秒數，radius 是準星平面上的圈（畫面高 720 時的像素） */
   rocket: { need: 50, aimSeconds: 5, guard: 0.5, flight: 0.9, radius: 80, damage: 16 },
@@ -122,6 +144,9 @@ export const CONFIG = {
       { u: 100, v: -40 }, { u: 215, v: 20 }, { u: 265, v: 130 }, { u: 230, v: 250 },
     ],
   },
+
+  /** 花燈龍：七節燈籠跟著龍頭在準星平面上游動，gap 是前後兩節差幾弧度；sway 是游的幅度，drift 是整條龍漂移的幅度。同時亮 lit 節，射中就熄掉、換別節亮；每射中一節就游快 hurry 倍，射中 need 節擊破。直式手機只看得到左右各 320 */
+  dragon: { seconds: 8, rate: 4, need: 10, tickets: 2, bonus: 5, r: 36, segments: 7, gap: 0.38, lit: 2, hurry: 0.05, speed: 0.95, center: { u: 0, v: 105 }, sway: { u: 180, v: 95 }, drift: { u: 100, v: 65 } },
 
   /** 算命仙：不停街，站在 at 停留 stay 秒；每一槍打中他，水晶球電附近 count 隻 */
   seer: { stay: 12, at: { x: 0, y: 0, dist: 2 }, radius: 480, count: 3, damage: 1 },
@@ -166,7 +191,7 @@ export const SCENES: Record<SceneId, GameConfig> = {
   station: {
     ...CONFIG,
     camera: STATION_CAMERA,
-    street: { far: 3.6, near: 0, halfWidth: 900, depthScale: STATION_DEPTH },
+    street: { far: 3.6, near: 0, halfWidth: 900, depthScale: STATION_DEPTH, rise: 0 },
     routes: ROUTES,
     train: { first: 2, away: 9, arrive: 1.6, open: 4, leave: 1.8, crowd: 3 },
     prefillSeconds: 11,
@@ -178,5 +203,18 @@ export const SCENES: Record<SceneId, GameConfig> = {
     mission: { ...CONFIG.mission, big: ['bomb', 'taxi', 'fat'], need: { office: 6, lady: 6, dog: 6, bomb: 2, taxi: 1, fat: 1 } },
     boss: { ...CONFIG.boss, kind: 'seer' },
     seer: { ...CONFIG.seer, at: floor(ROOM.grate.a, ROOM.grate.b) },
+  },
+  hill: {
+    ...CONFIG,
+    street: { ...CONFIG.street, near: 0, rise: 1 },
+    routes: HILL_ROUTES,
+    train: { first: 5, away: 13, arrive: 1.2, open: 2.4, leave: 0.4, crowd: 2 },
+    prefillSeconds: 11,
+    spawn: { ...CONFIG.spawn, weights: { tourist: 52, lantern: 13, miner: 12, cracker: 8, stilt: 7, lion: 4, fat: 4 } },
+    monsters: { ...CONFIG.monsters, fat: { ...fat, pace: 115 } },
+    crate: { ...CONFIG.crate, w: 150, h: 130, every: 4.5, pace: 190, group: 3 },
+    special: { ...CONFIG.special, guns: ['firework', 'firework', 'firework', 'gatling', 'shotgun', 'lightning'] },
+    mission: { ...CONFIG.mission, big: ['fat', 'cracker', 'stilt', 'miner'], need: { tourist: 10, lantern: 5, miner: 3, cracker: 2, stilt: 2, fat: 1 } },
+    boss: { ...CONFIG.boss, kind: 'dragon' },
   },
 };

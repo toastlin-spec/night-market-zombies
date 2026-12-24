@@ -1,23 +1,24 @@
 import * as Phaser from 'phaser';
 import { CONFIG, SCENES, type SceneId, type TargetKind } from '../config';
-import { Octopus, Seer, TeaBoss } from '../core/boss';
+import { Dragon, Gallery, Octopus, Seer, TeaBoss } from '../core/boss';
 import type { Game } from '../core/game';
 import { inCircle, isMonster, project, WAIST } from '../core/geometry';
 import { advance } from '../core/route';
-import type { GameEvent, Spot, Target } from '../core/types';
+import type { Aim, GameEvent, Spot, Target } from '../core/types';
 import { BossView } from './boss';
-import { framesOf, SKINS, type ArtKind } from './characters';
+import { DragonView } from './dragon';
 import { JackpotView } from './jackpot';
 import { OctopusView } from './octopus';
 import { drawBar, drawBlastZone, drawBolt, drawGauge, drawReticle, type Point } from './effects';
 import { layoutFor, toAim, toScreen, type Layout } from './layout';
-import { ART, BOSS_ART, characterKey, label, SEAT_COLORS, skinIndex, type Art } from './textures';
+import { characterKey, CRATES, framesOf, isProp, skinIndex, type ArtKind } from './sprites';
+import { ART, BOSS_ART, label, SEAT_COLORS, type Art } from './textures';
 import { TrainView } from './train';
 
 type Image = Phaser.GameObjects.Image;
 interface Actor {
   kind: TargetKind;
-  /** 貼圖的種類；車站的箱子另外畫 */
+  /** 貼圖的種類；每個場景的箱子長得不一樣 */
   art: ArtKind;
   skin: number;
   shadow: Image;
@@ -32,6 +33,8 @@ interface Actor {
   ice: Image | undefined;
   /** 被水晶球電到後變黑，1 遞減到 0 */
   zap: number;
+  /** 舞獅往前撲時離地的程度，0 到 1 */
+  hop: number;
 }
 interface Bit {
   img: Image;
@@ -82,15 +85,20 @@ export interface Frame {
 }
 
 const DEPTH = { train: 0.5, shadow: 1, street: 10, boss: 1900, fx: 2000, tracer: 2100, pop: 2200, turret: 2300, reticle: 2400, banner: 2500 };
-const WALK_FPS: Record<TargetKind, number> = { office: 5, rider: 10, gas: 4.5, fat: 3.6, crab: 13, puffer: 5, lady: 6, dog: 12, bomb: 5, taxi: 9, rugby: 5, seer: 3, crate: 6, airdrop: 0 };
+const WALK_FPS: Record<TargetKind, number> = { office: 5, rider: 10, gas: 4.5, fat: 3.6, crab: 13, puffer: 5, lady: 6, dog: 12, bomb: 5, taxi: 9, rugby: 5, seer: 3, tourist: 5, lantern: 2, miner: 4, cracker: 6, stilt: 5, lion: 4, crate: 6, airdrop: 0 };
+/** 有腳的怪走路時上下起伏、左右搖晃；其他的不會 */
+const WADDLE = new Set<TargetKind>(['office', 'rider', 'gas', 'fat', 'puffer', 'lady', 'bomb', 'rugby', 'tourist', 'miner', 'cracker', 'stilt']);
 /** 算命仙畫得比原圖大，才有魔王的樣子；大隻的怪頭上標出張數 */
 const SEER_SIZE = 1.22;
-const VALUED = new Set<TargetKind>(['gas', 'fat', 'puffer', 'bomb', 'taxi', 'rugby']);
+const valueOf = (kind: TargetKind) => (isMonster(kind) && kind !== 'seer' && CONFIG.monsters[kind].tickets >= 4 ? CONFIG.monsters[kind].tickets : 0);
+/** 算命仙兩個姿勢的水晶球位置 */
+const BALLS = [{ x: 133, y: 149 }, { x: 128, y: 240 }];
+const FIREWORK_TINTS = [0xff6b9a, 0xffd93b, 0x7fe3ff, 0x9dff8a, 0xc79bff];
 
 /** 漁港右側的怪從水裡爬上岸：橫向位置在這段範圍內時，身體有一部分還在岸邊下方 */
 const SHORE = { from: 500, to: CONFIG.side.x };
 /** 遠處的怪染上的霧光顏色 */
-const HAZE: Record<SceneId, [number, number, number]> = { street: [0xdc, 0xc0, 0xe8], harbor: [0xb4, 0xdc, 0xe6], station: [0xe2, 0xd8, 0xf2] };
+const HAZE: Record<SceneId, [number, number, number]> = { street: [0xdc, 0xc0, 0xe8], harbor: [0xb4, 0xdc, 0xe6], station: [0xe2, 0xd8, 0xf2], hill: [0xe8, 0xc4, 0xc8] };
 const ICE_TINT = 0xa8dcff;
 
 /** 只負責把核心的狀態和事件畫出來，不做任何規則判斷。 */
@@ -121,6 +129,7 @@ export class StreetScene extends Phaser.Scene {
   private missile!: Image;
   private boss!: BossView;
   private octopus!: OctopusView;
+  private dragon!: DragonView;
   private jackpot!: JackpotView;
   private mates: { img: Image; recoil: number }[] = [];
   private bolts: Bolt[] = [];
@@ -129,13 +138,15 @@ export class StreetScene extends Phaser.Scene {
   private recoil = 0;
   private shake = 0;
   private lastBlast = -10;
+  /** 放過幾發煙火，用來輪流換顏色 */
+  private fired = 0;
 
   constructor(private readonly art: Art) {
     super('street');
   }
 
   create(): void {
-    const walkers = new Set(Object.keys(SKINS).concat('box'));
+    const walkers = new Set([...Object.keys(CONFIG.monsters), ...Object.values(CRATES), 'airdrop']);
     for (const [key, canvas] of this.art) if (!walkers.has(key.split('-')[0]!)) this.textures.addCanvas(key, canvas);
     this.loadWalkers();
     this.turret = this.add.image(0, 0, 'turret-pistol').setOrigin(0.5, 200 / 256).setDepth(DEPTH.turret).setVisible(false);
@@ -149,6 +160,7 @@ export class StreetScene extends Phaser.Scene {
     this.missile = this.add.image(0, 0, 'rocket').setDepth(DEPTH.tracer + 1).setVisible(false);
     this.boss = new BossView(this, DEPTH.boss);
     this.octopus = new OctopusView(this, DEPTH.boss);
+    this.dragon = new DragonView(this, DEPTH.boss);
     this.jackpot = new JackpotView(this, DEPTH.boss);
     this.mates = SEAT_COLORS.map((_, i) => ({ img: this.add.image(0, 0, `turret-ally-${i}`).setOrigin(0.5, 200 / 256).setDepth(DEPTH.turret).setVisible(false), recoil: 0 }));
     this.onReady();
@@ -171,8 +183,8 @@ export class StreetScene extends Phaser.Scene {
 
   /** 角色貼圖很占顯示記憶體，只載入這個場景會出現的 */
   private loadWalkers(): void {
-    const { spawn, boss, routes } = SCENES[this.place];
-    const kinds = new Set<string>([...Object.keys(spawn.weights), boss.kind, routes ? 'box' : 'crate', 'airdrop']);
+    const { spawn, boss } = SCENES[this.place];
+    const kinds = new Set<string>([...Object.keys(spawn.weights), boss.kind, CRATES[this.place], 'airdrop']);
     for (const [key, canvas] of this.art) if (kinds.has(key.split('-')[0]!) && !this.textures.exists(key)) this.textures.addCanvas(key, canvas);
   }
 
@@ -189,16 +201,16 @@ export class StreetScene extends Phaser.Scene {
     const frozen = game.boss.active || game.jackpot.active;
     const { launcher } = game.players[0]!;
     this.bars.clear();
-    this.train.draw(game.train, this.layout, frozen ? 0 : lead);
+    this.train.draw(this.place === 'station' ? game.train : undefined, this.layout, frozen ? 0 : lead);
     const zone = armed && (launcher.aiming || launcher.flight) ? this.blastZone(game, aim) : undefined;
     for (const target of game.targets) this.drawTarget(game, target, frozen ? 0 : lead, dt, frozen, zone?.caught.has(target.id) ?? false);
     this.drawTurret(game, aim, armed, dt);
     if (zone) drawBlastZone(this.reticle, zone, zone.radius, this.lineScale(), zone.left, this.time.now * 0.0015);
     this.drawMissile(game, dt);
     this.drawBolts(dt);
-    const octopus = game.boss instanceof Octopus ? game.boss : undefined;
     this.boss.draw(game.boss instanceof TeaBoss ? game.boss : undefined, this.layout, dt, armed);
-    this.octopus.draw(octopus, this.layout, dt, armed);
+    this.octopus.draw(game.boss instanceof Octopus ? game.boss : undefined, this.layout, dt, armed);
+    this.dragon.draw(game.boss instanceof Dragon ? game.boss : undefined, this.layout, dt, armed);
     this.jackpot.draw(game.jackpot, this.layout, dt, armed);
     this.drawMates(game, armed, dt);
     this.updateBits(dt);
@@ -218,7 +230,7 @@ export class StreetScene extends Phaser.Scene {
           for (const b of e.bullets) {
             const end = toScreen(this.layout, b.u, b.v);
             if (e.weapon === 'lightning') this.bolts.push({ from: muzzle, to: end, left: BOLT_SECONDS });
-            else this.tracer(muzzle, end, e.weapon === 'pistol' ? 0.6 : 0.75, e.weapon === 'ice' ? 0x8fe4ff : undefined);
+            else this.tracer(muzzle, end, e.weapon === 'pistol' ? 0.6 : 0.75, e.weapon === 'ice' ? 0x8fe4ff : e.weapon === 'firework' ? 0xff9fd0 : undefined);
             if (b.hit !== undefined) this.flash('bang', end.x, end.y, 0.5, 110);
           }
           this.recoil = 1;
@@ -241,6 +253,15 @@ export class StreetScene extends Phaser.Scene {
         }
         case 'explode': {
           const p = this.pointOf(e, 110);
+          if (e.small) {
+            // 光圈的大小就是燒到的範圍
+            this.flash('glow', p.x, p.y, (e.small * p.s) / 90, 300, 0.6);
+            this.flash('ring', p.x, p.y, (e.small * p.s) / 116, 320, 0.2, 0xffb46a);
+            this.burst('smoke', 5, p.x, p.y, p.s * 1.4);
+            this.burst('spark', 12, p.x, p.y, p.s * (0.8 + e.small / 500));
+            this.shake = Math.min(1, this.shake + 0.16);
+            break;
+          }
           this.flash('glow', p.x, p.y, 3.4 * p.s, 420, 0.6);
           this.flash('ring', p.x, p.y, 3 * p.s, 380, 0.1);
           this.burst('smoke', 14, p.x, p.y, p.s * 2);
@@ -278,6 +299,20 @@ export class StreetScene extends Phaser.Scene {
           this.burst('shard', 8, p.x, p.y, p.s);
           break;
         }
+        case 'firework': {
+          const p = toScreen(this.layout, e.u, e.v);
+          const size = (game.config.firework.radius * this.layout.k) / 116;
+          const [a, b] = [0, 2].map((i) => FIREWORK_TINTS[(this.fired + i) % FIREWORK_TINTS.length]!);
+          this.fired++;
+          this.flash('ring', p.x, p.y, size, 380, 0.25, a);
+          this.flash('glow', p.x, p.y, size * 0.9, 240, 0.5, b);
+          this.burst('spark', 12, p.x, p.y, this.layout.k * 0.62, a);
+          this.burst('spark', 8, p.x, p.y, this.layout.k * 0.4, b);
+          break;
+        }
+        case 'fall':
+          this.fall(e, e.ground, e.seconds);
+          break;
         case 'shock': {
           const ball = this.ballOf(e.id);
           if (!ball) break;
@@ -311,13 +346,14 @@ export class StreetScene extends Phaser.Scene {
         }
         case 'boss':
           if (game.boss instanceof Seer) this.playSeer(e.stage);
-          else this.playBoss(e.stage, game.boss instanceof Octopus);
+          else this.playBoss(e.stage, game.boss instanceof Octopus ? { u: 0, v: 130 } : game.boss instanceof Dragon ? game.boss.spot(-1) : undefined);
           break;
         case 'bossHit': {
-          if (e.arm !== undefined) {
-            const p = toScreen(this.layout, game.config.octopus.spots[e.arm]!.u, game.config.octopus.spots[e.arm]!.v);
+          if (e.arm !== undefined && game.boss instanceof Gallery) {
+            const { u, v } = game.boss.spot(e.arm);
+            const p = toScreen(this.layout, u, v);
             const { k } = this.layout;
-            this.octopus.hit();
+            (game.boss instanceof Dragon ? this.dragon : this.octopus).hit();
             this.flash('bang', p.x, p.y, 1.1, 170);
             this.flash('ring', p.x, p.y, 0.7 * k, 260, 0.3);
             this.burst('spark', 9, p.x, p.y, k * 0.7);
@@ -356,14 +392,14 @@ export class StreetScene extends Phaser.Scene {
     }
   }
 
-  private playBoss(stage: 'enter' | 'tap' | 'broken' | 'gone', octopus: boolean): void {
+  private playBoss(stage: 'enter' | 'tap' | 'broken' | 'gone', center: Aim | undefined): void {
     if (stage === 'tap') this.shake = 0.7;
     if (stage === 'enter' || stage === 'tap') return;
-    // 章魚燒魔王自己會演離場，這裡只加爆炸效果
-    if (octopus) {
+    // 章魚燒魔王和花燈龍自己會演離場，這裡只加爆炸效果
+    if (center) {
       if (stage === 'broken') {
         const { k } = this.layout;
-        const at = toScreen(this.layout, 0, 130);
+        const at = toScreen(this.layout, center.u, center.v);
         this.breakBoss(at.x, at.y, k, 'spark');
       }
       return;
@@ -404,12 +440,24 @@ export class StreetScene extends Phaser.Scene {
     this.shake = Math.max(this.shake, 0.7);
   }
 
-  /** 算命仙手上的水晶球；圖上在 (112, -150)，面向左時在另一側 */
+  /** 天燈著火後掉到地上 */
+  private fall(from: Spot, ground: number, seconds: number): void {
+    const [a, b] = [this.pointOf(from, 60), this.pointOf({ ...from, y: ground }, 30)];
+    const img = this.take('flame').setDepth(DEPTH.fx).setPosition(a.x, a.y).setScale(1.3 * a.s);
+    let trail = 0;
+    this.tweens.add({
+      targets: img, y: b.y, duration: seconds * 1000, ease: 'Quad.In', onComplete: () => this.give(img),
+      onUpdate: () => { if (++trail % 4 === 0) this.burst('smoke', 1, img.x, img.y - 60 * a.s, a.s * 0.8); },
+    });
+  }
+
+  /** 算命仙手上的水晶球；面向左時在另一側 */
   private ballOf(id: number): (Point & { s: number }) | undefined {
     const actor = this.actors.get(id);
     if (!actor || !this.seerAt) return undefined;
-    const p = this.pointOf(this.seerAt, 150 * SEER_SIZE);
-    return { x: p.x + 112 * SEER_SIZE * p.s * (actor.body.flipX ? -1 : 1), y: p.y, s: p.s };
+    const ball = BALLS[Math.floor(actor.phase / 2) % BALLS.length]!;
+    const p = this.pointOf(this.seerAt, ball.y * SEER_SIZE);
+    return { x: p.x + ball.x * SEER_SIZE * p.s * (actor.body.flipX ? -1 : 1), y: p.y, s: p.s };
   }
 
   private breakBoss(x: number, y: number, scale: number, bits: 'pearl' | 'spark'): void {
@@ -539,13 +587,19 @@ export class StreetScene extends Phaser.Scene {
     actor.hurt = Math.max(0, actor.hurt - dt * 7);
     // 停住時只有腳步不動；閃白和淡入要照常播完
     if (!still) actor.phase += dt * WALK_FPS[t.kind] * (t.kind === 'rugby' ? game.paceOf(t) / game.config.monsters.rugby.pace! : 1);
-    const frames = framesOf(actor.art);
-    if (frames > 1) actor.body.setTexture(characterKey(actor.art, actor.skin, Math.floor(actor.phase) % frames));
+    // 一個姿勢撐兩拍；舞獅撲出去時才換姿勢
+    const leaping = game.leaping(t);
+    const frame = t.kind === 'lion' ? Number(leaping) : Math.floor(actor.phase / 2) % framesOf(actor.art);
+    if (!isProp(actor.art)) actor.body.setTexture(characterKey(actor.art, actor.skin, frame));
+    const step = WADDLE.has(t.kind) ? Math.sin((actor.phase / 2) * Math.PI) : 0;
+    actor.hop = Math.max(0, actor.hop + (leaping && !still ? dt : -dt) * 5);
+    actor.hop = Math.min(1, actor.hop);
+    const up = (Math.abs(step) * 7 + actor.hop * 34) * size;
 
     actor.shown += dt;
     const show = Math.min(1, actor.shown / 0.35);
     const kick = actor.hurt * 0.1;
-    const sway = t.kind === 'airdrop' ? Math.sin(t.age * 2.2) * 0.07 : 0;
+    const sway = t.kind === 'airdrop' ? Math.sin(t.age * 2.2) * 0.07 : t.kind === 'lantern' ? Math.sin(t.age * 2 + t.look * 9) * 0.09 : step * 0.045;
     // 河豚會變大，其他怪永遠是 1
     const spec = isMonster(t.kind) ? game.config.monsters[t.kind] : undefined;
     const fit = t.kind === 'seer' ? SEER_SIZE : spec ? t.w / spec.w : 1;
@@ -561,14 +615,14 @@ export class StreetScene extends Phaser.Scene {
     if (under > 0) actor.body.setCrop(0, 0, ART.size, ART.footY - under);
     else if (actor.body.isCropped) actor.body.setCrop();
     actor.body
-      .setPosition(p.x, p.y + under * full)
+      .setPosition(p.x, p.y + under * full - up)
       .setScale(full * (1 + kick), full * (1 - kick))
       .setRotation(sway)
       .setAlpha(show)
       .setDepth(DEPTH.street + 1000 - t.dist * 100);
     actor.zap = Math.max(0, actor.zap - dt * 5);
     if (actor.zap > 0) actor.body.setTint(0x160a2c).setTintMode(Phaser.TintModes.FILL);
-    else if (actor.hurt > 0.45) actor.body.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+    else if (actor.hurt > 0.7) actor.body.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
     else actor.body.setTint(marked ? 0xff9a7a : t.frozen ? ICE_TINT : haze(s, HAZE[this.place])).setTintMode(Phaser.TintModes.MULTIPLY);
     this.drawIce(actor, t, p, size, show);
     if (t.stay !== undefined) {
@@ -576,11 +630,11 @@ export class StreetScene extends Phaser.Scene {
       drawBar(this.bars, { x: p.x, y: p.y - (t.h + 34) * size }, 190 * size, t.hp / game.config.monsters.seer.hp);
     }
 
-    // 走在樓梯上的影子落在腳下，空投的影子落在地面
-    const lift = t.kind === 'airdrop' ? now.y : 0;
+    // 走在樓梯上的影子落在腳下，空投和天燈的影子落在地面
+    const lift = t.kind === 'airdrop' ? now.y : t.kind === 'lantern' ? now.y - (t.walk?.path[0]?.y ?? 0) : 0;
     const ground = toScreen(this.layout, u, project(now.x, now.dist, now.y - lift, this.camera).v);
     actor.shadow.setPosition(ground.x, ground.y).setScale(size * (t.w / 110), size * 0.3).setAlpha(show * (lift > 0 ? 0.5 : 1) * Math.max(0, 1 - sunk * 4));
-    actor.value?.setPosition(p.x, p.y - (t.kind === 'fat' ? 372 : t.kind === 'puffer' || t.walk ? t.h + 60 : 350) * size).setScale(Math.max(0.36 * this.layout.k, size * 0.72)).setAlpha(show).setDepth(actor.body.depth + 0.5);
+    actor.value?.setPosition(p.x, p.y - (t.kind === 'puffer' || t.walk ? t.h + 60 : 350) * size).setScale(Math.max(0.36 * this.layout.k, size * 0.72)).setAlpha(show).setDepth(actor.body.depth + 0.5);
   }
 
   /** 結冰時包一塊冰，化開時碎掉 */
@@ -599,20 +653,21 @@ export class StreetScene extends Phaser.Scene {
   }
 
   private enter(t: Target): Actor {
-    const skin = skinIndex(t.kind, t.look);
-    const art = t.kind === 'crate' && t.walk ? 'box' : t.kind;
+    const art = t.kind === 'crate' ? CRATES[this.place] : t.kind;
+    const value = valueOf(t.kind);
     const actor: Actor = {
       kind: t.kind,
       art,
-      skin,
+      skin: skinIndex(art, t.look),
       shadow: this.take('shadow').setDepth(DEPTH.shadow),
-      body: this.take(characterKey(art, skin, 0)).setOrigin(0.5, ART.footY / ART.size),
-      value: VALUED.has(t.kind) ? this.take(`value-${t.kind}`) : undefined,
+      body: this.take(characterKey(art, skinIndex(art, t.look), 0)).setOrigin(0.5, ART.footY / ART.size),
+      value: value ? this.take(`value-${value}`) : undefined,
       hurt: 0,
       phase: t.look * 4,
       shown: 0,
       ice: undefined,
       zap: 0,
+      hop: 0,
     };
     this.actors.set(t.id, actor);
     return actor;
@@ -652,6 +707,8 @@ export class StreetScene extends Phaser.Scene {
 
   private leave(id: number): void {
     const kind = this.actors.get(id)?.kind;
+    // 礦車開進坑道、天燈飄出畫面
+    if (this.place === 'hill' && (kind === 'crate' || kind === 'lantern')) return this.dismiss(id, 240);
     if (this.place === 'station' && kind !== 'airdrop') return this.dismiss(id, kind === 'seer' ? 500 : 260, kind === 'seer');
     const body = this.detach(id);
     if (!body) return;
@@ -685,8 +742,8 @@ export class StreetScene extends Phaser.Scene {
   private drawTurret(game: Game, aim: Point, armed: boolean, dt: number): void {
     const player = game.players[0]!;
     const { launcher } = player;
-    // 射氣球和打章魚燒一律用普通槍，不耗子彈
-    const free = game.jackpot.active || (game.boss.active && game.boss instanceof Octopus);
+    // 射氣球、打章魚燒和花燈龍一律用普通槍，不耗子彈
+    const free = game.jackpot.active || (game.boss.active && game.boss instanceof Gallery);
     const weapon = free ? 'pistol' : player.weapon;
     this.turret.setVisible(armed);
     this.base.setVisible(armed);
@@ -757,12 +814,12 @@ export class StreetScene extends Phaser.Scene {
     });
   }
 
-  private burst(key: keyof typeof BITS, count: number, x: number, y: number, s: number): void {
+  private burst(key: keyof typeof BITS, count: number, x: number, y: number, s: number, tint = 0xffffff): void {
     const spec = BITS[key];
     for (let i = 0; i < (this.calm ? Math.ceil(count / 3) : count); i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = spec.speed * s * (0.35 + Math.random() * 0.65);
-      const img = this.take(key).setDepth(DEPTH.fx + (key === 'smoke' ? 0 : 1)).setPosition(x, y).setRotation(angle);
+      const img = this.take(key).setTint(tint).setDepth(DEPTH.fx + (key === 'smoke' ? 0 : 1)).setPosition(x, y).setRotation(angle);
       this.bits.push({
         img, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - spec.up * s, gravity: spec.gravity * s,
         spin: key === 'plank' || key === 'pearl' || key === 'shard' ? (Math.random() - 0.5) * 18 : 0, age: 0, life: spec.life * (0.7 + Math.random() * 0.5), from: spec.from * s, to: spec.to * s,
