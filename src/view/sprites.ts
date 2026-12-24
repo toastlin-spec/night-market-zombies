@@ -35,13 +35,12 @@ const NAMES: Record<string, string[]> = {
   'dragon-body': ['dragon-lit', 'dragon-dim'],
 };
 
-/** 網路不穩時再試兩次 */
-async function load(url: string, tries = 3): Promise<HTMLImageElement> {
-  const img = new Image();
-  img.src = url;
+/** 用 fetch 而不用 <img>：頁面放在沙盒框架裡時，<img> 畫過的畫布可能不准交給顯示卡。網路不穩時再試兩次 */
+async function load(url: string, tries = 3): Promise<ImageBitmap> {
   try {
-    await img.decode();
-    return img;
+    const reply = await fetch(url);
+    if (!reply.ok) throw new Error(`${url}：${reply.status}`);
+    return await createImageBitmap(await reply.blob());
   } catch (error) {
     if (tries <= 1) throw error;
     await new Promise((done) => setTimeout(done, 400));
@@ -59,6 +58,7 @@ export async function loadSprites(set: (key: string, canvas: HTMLCanvasElement) 
       canvas.getContext('2d')!.drawImage(img, frame * size, 0, size, size, 0, 0, size, size);
       set(NAMES[id]?.[frame] ?? `${id}-${frame}`, canvas);
     }
+    img.close();
   }));
 }
 
