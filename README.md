@@ -13,8 +13,10 @@
 - **三選一強化**：每點亮一盞燈籠，從三張牌選一張，共 8 種，只在這局有效
 - **彩票兌獎所**：用累積的彩票換砲台、準星和隊友服裝，只換外觀，不會變強
 - **殭屍圖鑑**：21 種怪和魔王，打倒過就解鎖
+- **每日挑戰**：每天換一種規則和場景，同一天大家遇到的是同一批殭屍；達標送彩票和集點卡一格
+- **成就**：18 項，達成送彩票
 
-彩票、外觀、圖鑑和最佳紀錄都存在瀏覽器裡，換裝置或清除瀏覽資料就會重新開始。
+彩票、外觀、圖鑑、成就、集點卡和最佳紀錄都存在瀏覽器裡，換裝置或清除瀏覽資料就會重新開始。
 
 設計在 `docs/`，所有數值在 `src/config/index.ts`。
 
@@ -23,6 +25,7 @@ npm install
 npm run dev        # 開發，邊改邊看
 npm test           # 核心規則、平衡、版面、操作測試
 npm run balance    # 每種玩家模擬 3000 局，印出平衡報表；別的場景在後面加上 harbor、station 或 hill，例如 npm run balance -- 3000 0 station
+npm run daily      # 每日挑戰七種規則在四個場景各模擬 60 局，用來訂達標張數；npm run daily -- 60 hill 只跑一個場景
 npm run build      # 打包到 dist/
 ```
 
@@ -35,8 +38,8 @@ node scripts/play.mjs http://localhost:4179/ shots
 ```
 
 - `src/core/`：規則，不認得畫面，可單獨測試（`route.ts` 路線、`train.ts` 列車、`rocket.ts` 導彈、`boss.ts` 魔王、`mission.ts` 任務、`jackpot.ts` 大獎、`ally.ts` 隊友、`combo.ts` 連擊、`perks.ts` 三選一強化）
-- `src/config/`：所有數值；一個場景就是一份設定（`SCENES`），規則不判斷現在是哪個場景；兌獎所的商品在 `shop.ts`，圖鑑的介紹在 `dex.ts`；車站和山城的路線、背景共用 `station.ts`、`hill.ts` 的尺寸
-- `src/profile.ts`：錢包、外觀和圖鑑的存檔
-- `src/view/`：角色圖（`sprites.ts`）、街道（`street.ts`）、漁港（`harbor.ts`）、車站（`station.ts`、`train.ts`）、山城（`hill.ts`、`dragon.ts`）、砲台外觀和隊友服裝（`skins.ts`）、強化的牌（`cards.ts`）、兌獎所和圖鑑（`book.ts`）、魔王、特效、計分板、音效
+- `src/config/`：所有數值；一個場景就是一份設定（`SCENES`），規則不判斷現在是哪個場景；兌獎所的商品在 `shop.ts`，圖鑑的介紹在 `dex.ts`，每日挑戰的規則在 `daily.ts`，成就在 `feats.ts`；車站和山城的路線、背景共用 `station.ts`、`hill.ts` 的尺寸
+- `src/profile.ts`：錢包、外觀、圖鑑、成就和集點卡的存檔；`src/feats.ts` 看著一局發生的事，累計成就的數字
+- `src/view/`：角色圖（`sprites.ts`）、街道（`street.ts`）、漁港（`harbor.ts`）、車站（`station.ts`、`train.ts`）、山城（`hill.ts`、`dragon.ts`）、砲台外觀和隊友服裝（`skins.ts`）、強化的牌（`cards.ts`）、兌獎所和圖鑑（`book.ts`）、每日挑戰和成就（`board.ts`）、魔王、特效、計分板、音效
 - `public/art/`：角色圖，用 Nano Banana 繪製。清單和提示詞在 `scripts/art/characters.json`，換圖的步驟在 `scripts/art.py` 開頭
 - `src/input/`：滑鼠、觸控

@@ -1,4 +1,4 @@
-// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages]
+// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules]
 // 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,8 +16,17 @@ const autopick = (context) => context.addInitScript(() => setInterval(() => {
   if (!window.byHand) document.querySelector('#offer:not([hidden]) [data-pick="0"]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
 }, 120));
 
-async function open(options, saved = {}) {
+/** day 指定今天是哪一天，每日挑戰才會是固定的題目；只平移日期，時間照走 */
+async function open(options, saved = {}, day = undefined) {
   const context = await browser.newContext(options);
+  if (day) await context.addInitScript((noon) => {
+    const Real = Date;
+    const shift = new Real(noon).getTime() - Real.now();
+    window.Date = class extends Real {
+      constructor(...args) { if (args.length) super(...args); else super(Real.now() + shift); }
+      static now() { return Real.now() + shift; }
+    };
+  }, `${day}T12:00:00`);
   await autopick(context);
   await context.addInitScript((data) => { if (!sessionStorage.getItem('seen')) { sessionStorage.setItem('seen', '1'); for (const [k, v] of Object.entries(data)) localStorage.setItem(`night-market-zombies.${k}`, v); } }, saved);
   const page = await context.newPage();
@@ -762,9 +771,9 @@ async function shopping() {
   await page.click('#turret-lantern');
   await page.click('#reticle-star');
   await page.click('#reticle-star');
-  check('兌獎所：扣掉彩票並直接換上', (await page.textContent('#shop-tickets')) === '138' && (await state7('turret-lantern')) === '使用中' && (await state7('reticle-star')) === '使用中' && (await state7('turret-classic')) === '換上');
+  check('兌獎所：扣掉彩票並直接換上，第一次換有成就送 50 張', (await page.textContent('#shop-tickets')) === '188' && (await page.textContent('#shop-note')).startsWith('成就達成：換新裝') && (await state7('turret-lantern')) === '使用中' && (await state7('reticle-star')) === '使用中' && (await state7('turret-classic')) === '換上');
   await page.keyboard.press('Escape');
-  check('兌獎所：Esc 回到選單', await page.isVisible('#title') && (await page.textContent('#open-shop-note')) === '138 張');
+  check('兌獎所：Esc 回到選單', await page.isVisible('#title') && (await page.textContent('#open-shop-note')) === '188 張');
   await page.reload();
   await page.waitForSelector('#go-street:not([disabled])');
   await page.click('#go-street');
@@ -788,7 +797,7 @@ async function shopping() {
   await settled(page);
   const after = await profile(page);
   const got = Number(await page.textContent('#result-tickets'));
-  check('結算：彩票存進錢包', before.tickets === 138 && after.tickets === 138 + got, `138 + ${got} = ${after.tickets}`);
+  check('結算：彩票存進錢包', before.tickets === 188 && after.tickets === 188 + got, `188 + ${got} = ${after.tickets}`);
   const found = Object.keys(after.beaten).sort();
   check('圖鑑：打倒的怪和魔王都解鎖', found.includes('tea') && kills.split(',').filter((k) => k !== 'crate').every((k) => found.includes(k)), found.join());
   check('結算：第一次打倒的有「新」標記', (await page.$$('#result .fresh')).length === found.filter((k) => k !== 'tea').length);
@@ -821,10 +830,114 @@ async function broken() {
 }
 
 /** 各種螢幕：兌獎所和圖鑑不能左右超出，返回鍵一直看得到 */
+/** 把子彈和代幣用光，等結算 */
+async function finish(page) {
+  await page.evaluate(() => {
+    const { game } = window.app;
+    const { ledger } = game.players[0];
+    [game.offer, game.picks] = [undefined, []];
+    ledger.spend('coins', 'test', ledger.coins);
+    ledger.spend('ammo', 'test', ledger.ammo);
+  });
+  await page.waitForSelector('#result:not([hidden])', { timeout: 20000 });
+}
+const stored = (page, key) => page.evaluate((k) => localStorage.getItem(`night-market-zombies.${k}`), key);
+const words = (page, id) => page.$eval(`#${id}`, (el) => el.textContent.trim());
+
+/** 每日挑戰從開始到領獎，以及成就頁；存檔是第七階段的樣子 */
+async function daily() {
+  const old = { tickets: 700, owned: ['turret-lantern'], worn: { turret: 'turret-lantern' }, beaten: { office: 95, rider: 20 } };
+  const page = await open({ viewport: { width: 1280, height: 720 } }, { profile: JSON.stringify(old), 'best.hill': '321', place: 'harbor' }, '2026-12-25');
+  // 2026-12-25 是星期五：連擊派對，夜市大街
+  check('成就：舊存檔已經做到的，打開就補領', (await words(page, 'open-feats-note')) === '2 / 18' && JSON.parse(await stored(page, 'profile')).tickets === 800, await stored(page, 'profile'));
+  await page.click('#open-feats');
+  const list = await page.$$eval('#feats-list li', (els) => els.map((el) => [el.id, el.className]));
+  check('成就：18 項都在，新達成的有記號', list.length === 18 && list.filter(([, c]) => c === 'done fresh').map(([id]) => id).join() === 'feat-opening,feat-dress', JSON.stringify(list.filter(([, c]) => c)));
+  await page.keyboard.press('Escape');
+  await page.click('#open-feats');
+  check('成就：看過就不再標新', await page.$$eval('#feats-list .fresh', (els) => els.length === 0));
+  await page.click('#feats .back');
+
+  await page.click('#open-daily');
+  check('每日挑戰：日期、規則、場景和達標張數', (await words(page, 'daily-date')) === '12 月 25 日' && (await words(page, 'daily-rule')) === '連擊派對' && (await words(page, 'daily-place')) === '場景：夜市大街', await words(page, 'daily-goal'));
+  await page.screenshot({ path: `${out}/daily-page.png` });
+  await page.click('#daily-go');
+  await wait(400);
+  const goal = Number(await words(page, 'best-value'));
+  check('每日挑戰：右上角是達標張數，開場說明規則', (await words(page, 'best-label')) === '達標' && goal > 0 && (await words(page, 'hint')).startsWith('連擊派對'), await words(page, 'hint'));
+  const seed = await page.evaluate(() => window.app.today.seed);
+  await page.mouse.move(640, 380);
+  await page.mouse.down();
+  await wait(3200);
+  await page.evaluate((n) => { const p = window.app.game.players[0]; p.combo.best = 30; p.ledger.add('tickets', 'test', n); }, goal);
+  // 兩則通知誰先都可以
+  const heard = new Set();
+  for (let i = 0; i < 120 && heard.size < 2; i++) {
+    const hint = await words(page, 'hint');
+    if (hint.startsWith('成就達成') && !heard.has('feat')) { heard.add('feat'); await page.screenshot({ path: `${out}/daily-feat.png` }); }
+    if (hint.startsWith('達標了')) heard.add('goal');
+    await wait(80);
+  }
+  check('遊戲中的通知：成就達成和達標都會說一聲', heard.size === 2, [...heard].join());
+  check('每日挑戰：右上角改成已達標', (await words(page, 'best-label')) === '已達標');
+  await page.mouse.up();
+  await finish(page);
+  await page.screenshot({ path: `${out}/daily-result.png` });
+  const saved = JSON.parse(await stored(page, 'profile'));
+  check('每日挑戰：結算說達標並送獎', (await words(page, 'result-title')) === '每日挑戰達標！' && (await words(page, 'result-best')) === '送 100 張，集點卡 1 / 7' && (await words(page, 'result-feats')).includes('今日特餐'), `${await words(page, 'result-best')} ${await words(page, 'result-feats')}`);
+  check('每日挑戰：存檔記了一格，場景紀錄和常去的場景都沒動', saved.daily.done && saved.stamps === 1 && (await stored(page, 'best')) === null && (await stored(page, 'place')) === 'harbor', `${JSON.stringify(saved.daily)} ${await stored(page, 'place')}`);
+  const earned = saved.tickets;
+  await page.click('#again');
+  check('每日挑戰：再玩一局還是同一題', (await page.evaluate(() => window.app.today.seed)) === seed && (await words(page, 'best-label')) === '達標');
+  await finish(page);
+  const again = JSON.parse(await stored(page, 'profile'));
+  check('每日挑戰：同一天不重複領獎', again.stamps === 1 && again.tickets - earned === Number(await words(page, 'result-tickets')), `${await words(page, 'result-title')} ${await words(page, 'result-best')}`);
+  await page.click('#switch');
+  check('選單：每日挑戰標示已達標', (await words(page, 'open-daily-note')) === '連擊派對，已達標');
+  await page.click('#go-hill');
+  await wait(200);
+  check('回到一般場景：右上角是最佳紀錄，規則是原本的', (await words(page, 'best-label')) === '最佳紀錄' && (await words(page, 'best-value')) === '321' && (await page.evaluate(() => window.app.game.config.combo.steps.length)) === 2);
+  await page.reload();
+  await page.waitForSelector('#go-street:not([disabled])');
+  check('重新整理：成就和集點都還在', (await words(page, 'open-daily-note')).includes('已達標') && Number((await words(page, 'open-feats-note')).split(' ')[0]) >= 4, await words(page, 'open-feats-note'));
+  await page.evaluate(() => localStorage.setItem('night-market-zombies.profile', JSON.stringify({ tickets: 0, stamps: 6, stats: { days: 6 } })));
+  await page.reload();
+  await page.waitForSelector('#go-street:not([disabled])');
+  await page.click('#open-daily');
+  await page.click('#daily-go');
+  await page.evaluate(() => window.app.game.players[0].ledger.add('tickets', 'test', 900));
+  await finish(page);
+  const full = JSON.parse(await stored(page, 'profile'));
+  check('集點卡：集滿 7 格送 400 張，換一張新卡', (await words(page, 'result-best')) === '集滿一張集點卡，送 400 張！' && full.stamps === 0 && full.feats.includes('stamps'), await words(page, 'result-best'));
+  check('每日挑戰：沒有錯誤訊息', page.problems.length === 0, page.problems.join(' / '));
+  await page.context().close();
+}
+
+/** 七天各玩幾秒；cards 是這時候至少選過幾張強化 */
+async function rules(list) {
+  for (const [day, name, test, cards = 0] of list) {
+    const page = await open({ viewport: { width: 1280, height: 720 } }, {}, day);
+    await page.click('#open-daily');
+    const rule = await words(page, 'daily-rule');
+    await page.click('#daily-go');
+    await wait(300);
+    const first = await page.evaluate(test);
+    await page.evaluate(() => { window.app.game.airdropIn = 0.5; });
+    await page.mouse.move(640, 380);
+    await page.mouse.down();
+    for (let i = 0; i < 60; i++) { const t = await target(page); if (t) await page.mouse.move(t.x, t.y); await wait(50); }
+    await page.screenshot({ path: `${out}/rule-${day}.png` });
+    const s = await state(page);
+    const picked = await page.evaluate(() => [...window.app.game.players[0].perks.taken.values()].reduce((sum, n) => sum + n, 0));
+    check(`${name}：規則有生效，玩得動`, rule === name && first && picked >= cards && s.tickets > 0 && page.problems.length === 0, `${first} ${JSON.stringify(s)} ${page.problems.join(' / ')}`);
+    await page.context().close();
+  }
+}
+
 async function pages(sizes) {
   for (const [width, height] of sizes) {
     const page = await open({ viewport: { width, height }, hasTouch: true, isMobile: width < 800 }, { profile: JSON.stringify({ tickets: 12345, owned: [], worn: {}, beaten: { office: 1234, seer: 2 } }) });
-    for (const [name, id] of [['兌獎所', 'shop'], ['圖鑑', 'dex']]) {
+    for (const [name, id] of [['兌獎所', 'shop'], ['圖鑑', 'dex'], ['每日挑戰', 'daily'], ['成就', 'feats']]) {
       await page.click(`#open-${id}`);
       if (id === 'dex') await page.click('#dex-office');
       const bad = await page.evaluate((s) => {
@@ -848,6 +961,20 @@ async function pages(sizes) {
 const groups = {
   cards: [cards, () => cardsTouch('選牌直式', { width: 375, height: 553 }), () => cardsTouch('選牌橫式', { width: 667, height: 375 })],
   book: [shopping, broken],
+  daily: [daily],
+  rules: [
+    () => rules([
+      ['2026-12-25', '連擊派對', () => window.app.game.config.combo.steps.join() === '3,8,15'],
+      ['2026-12-26', '夜市大塞車', () => window.app.game.config.spawn.cap === 32],
+      ['2026-12-27', '隊友放假', () => window.app.game.players.length === 1 && document.getElementById('seats').hidden],
+      ['2026-12-28', '散彈槍之夜', () => window.app.game.players[0].weapon === 'shotgun'],
+    ]),
+    () => rules([
+      ['2026-12-29', '導彈特賣', () => window.app.game.config.rocket.need === 25],
+      ['2026-12-30', '大怪出巡', () => window.app.game.config.spawn.weights.fat === 12],
+      ['2026-12-31', '加菜日', () => window.app.game.config.perks.opening === 2, 2],
+    ]),
+  ],
   pages: [() => pages([[375, 553], [667, 375]]), () => pages([[320, 568], [750, 342]]), () => pages([[768, 1024], [1280, 720]])],
   play: [desktop, () => phone('直式', 'iPhone 13', 'harbor'), () => phone('橫式', 'iPhone 13 landscape', 'street')],
   special: [specials, pixels, blocked],
