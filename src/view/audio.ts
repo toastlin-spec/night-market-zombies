@@ -1,8 +1,8 @@
 /** 音效全部即時合成，不需要音檔。瀏覽器規定要在點擊後才能出聲，所以由 unlock 建立。 */
 export type SoundName =
-  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework' | 'cracker' | 'sky' | 'shock' | 'trainIn' | 'trainOpen' | 'trainOut' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record' | 'combo' | 'comboLost' | 'offer' | 'perk' | 'buy' | 'feat';
+  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework' | 'cracker' | 'sky' | 'shock' | 'trainIn' | 'trainOpen' | 'trainOut' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record' | 'combo' | 'comboLost' | 'offer' | 'perk' | 'buy' | 'feat' | 'weak' | 'evolve';
 
-const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25, tap: 0.04, shock: 0.12, cracker: 0.06 };
+const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25, tap: 0.04, shock: 0.12, cracker: 0.06, weak: 0.06 };
 
 export class Sound {
   private ctx: AudioContext | undefined;
@@ -74,6 +74,8 @@ export class Sound {
       case 'gone': [440, 392, 330].forEach((f, i) => this.tone('triangle', f, f, 0.2, 0.2, i * 0.13)); break;
       case 'empty': this.tone('square', 190, 150, 0.05, 0.1); break;
       case 'hit': this.tone('triangle', 240, 120, 0.06, 0.22); break;
+      case 'weak': this.tone('triangle', 240, 120, 0.06, 0.16); this.tone('sine', 1480, 2093, 0.09, 0.16); break;
+      case 'evolve': [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => { this.tone('sawtooth', f, f, 0.16, 0.11, i * 0.07); this.tone('sine', f * 2, f * 2, 0.2, 0.08, i * 0.07); }); break;
       case 'kill': this.tone('sine', 520, 980, 0.09, 0.2); this.hiss(0.06, 1200, 400, 0.12); break;
       case 'bigKill': [660, 880, 1175].forEach((f, i) => this.tone('triangle', f, f, 0.12, 0.2, i * 0.06)); break;
       case 'explode': this.hiss(0.55, 900, 60, 0.9); this.tone('sine', 130, 34, 0.45, 0.7); break;

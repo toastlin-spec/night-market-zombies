@@ -1,4 +1,4 @@
-// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules]
+// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules|feel]
 // 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準。cards 和 station 很看時間，要單獨跑
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -533,7 +533,7 @@ const special = (page) => page.evaluate(() => {
   const p = game.players[0];
   return { mode, aiming: p.launcher.aiming, flying: !!p.launcher.flight, charge: p.launcher.charge, stage: game.boss.stage, hits: game.boss.hits, coins: p.ledger.coins, ammo: p.ledger.ammo, tickets: p.ledger.tickets, first: game.targets[0]?.dist };
 });
-const until = (page, test) => page.waitForFunction(test, null, { timeout: 20000, polling: 30 });
+const until = (page, test, arg = null) => page.waitForFunction(test, arg, { timeout: 20000, polling: 30 });
 const fill = (page) => page.evaluate(() => { window.app.game.players[0].launcher.charge = 50; });
 
 async function specials() {
@@ -958,7 +958,123 @@ async function pages(sizes) {
   }
 }
 
+/** 清空街道，在中央放一隻大怪，回傳弱點和身體中央在畫面上的位置 */
+const lone = (page, kind, hp) => page.evaluate(([kind, hp]) => {
+  const { game, scene } = window.app;
+  for (const t of game.targets) scene.dismiss(t.id, 0);
+  game.targets = [];
+  game.config = { ...game.config, spawn: { ...game.config.spawn, cap: 0 }, monsters: { ...game.config.monsters, [kind]: { ...game.config.monsters[kind], cross: Infinity } } };
+  const t = game.spawn(kind, { x: 0, dist: 1.5 });
+  t.speed = 0;
+  if (hp) t.hp = hp;
+  const l = scene.layout;
+  const px = ({ u, v }) => ({ x: (l.cx + u * l.k) / scene.density, y: (l.cy + v * l.k) / scene.density });
+  const w = game.weakOf(t);
+  return { id: t.id, weak: w && px(w), body: px({ u: 0, v: (game.config.camera.eye - t.h * 0.45) / t.dist }) };
+}, [kind, hp]);
+/** 在畫面上點一下，打一發 */
+const tap = async (page, { x, y }) => { await page.mouse.move(x, y); await wait(60); await page.mouse.down(); await wait(90); await page.mouse.up(); await wait(120); };
+
+async function feel() {
+  const page = await open({ viewport: { width: 1280, height: 720 } });
+  await page.click('#go-street');
+  await wait(300);
+  // 隊友不要來搶
+  await page.evaluate(() => { const { game } = window.app; game.players.splice(1); window.log = []; const take = game.drainEvents.bind(game); game.drainEvents = () => { const e = take(); window.log.push(...e); return e; }; });
+  const hits = () => page.evaluate(() => { const list = window.log.filter((e) => e.type === 'hit' && e.player === 0); window.log = []; return list; });
+
+  const fat = await lone(page, 'fat');
+  await wait(500);
+  const mark = await page.evaluate((id) => { const { scene } = window.app; const w = scene.actors.get(id).weak; return { on: w.visible, x: w.x / scene.density, y: w.y / scene.density }; }, fat.id);
+  check('弱點：靶心畫在真正算弱點的位置', mark.on && Math.hypot(mark.x - fat.weak.x, mark.y - fat.weak.y) < 3, `差 ${Math.hypot(mark.x - fat.weak.x, mark.y - fat.weak.y).toFixed(1)} 像素`);
+  await hits();
+  await tap(page, fat.weak);
+  const on = await hits();
+  await page.screenshot({ path: `${out}/feel-weak.png` });
+  await tap(page, fat.body);
+  const off = await hits();
+  check('弱點：點靶心扣兩倍，點肚子照舊', on.length > 0 && on.every((e) => e.weak && e.damage === 2) && off.length > 0 && off.every((e) => !e.weak && e.damage === 1), `${on.map((e) => e.damage)}｜${off.map((e) => e.damage)}`);
+
+  /** 按下去打倒大怪後，記下每一格畫面走了多少遊戲時間 */
+  const paces = (seconds) => page.evaluate((ms) => new Promise((done) => {
+    const { app } = window;
+    const list = [];
+    let [t0, real] = [app.game.time, performance.now()];
+    const end = real + ms;
+    const tick = (now) => { list.push([now - real, (app.game.time - t0) * 1000]); [t0, real] = [app.game.time, now]; if (now < end) requestAnimationFrame(tick); else done(list); };
+    requestAnimationFrame(tick);
+  }), seconds * 1000);
+  const total = (list) => list.reduce((a, [r, g]) => [a[0] + r, a[1] + g], [0, 0]);
+  await page.evaluate(() => { const t = window.app.tempo; window.stops = []; const stop = t.stop.bind(t); t.stop = (s) => { stop(s); window.stops.push([s, t.held]); }; });
+  const last = await lone(page, 'fat', 1);
+  await wait(400);
+  await tap(page, last.body);
+  const [stop] = await page.evaluate(() => window.stops);
+  check('打擊手感：打倒大怪停格一下', stop?.[0] === 0.07 && stop[1] > 0.05, JSON.stringify(stop));
+  await wait(500);
+  await page.evaluate(() => { window.stops = []; });
+  const small = await lone(page, 'office', 1);
+  await wait(300);
+  await tap(page, small.body);
+  check('打擊手感：小怪不停格', (await page.evaluate(() => window.stops.length)) === 0 && (await hits()).length > 0);
+
+  await page.evaluate(() => { window.app.tempo.linger(); });
+  const slow = total(await paces(0.4));
+  const scale = await page.evaluate(() => window.app.scene.tweens.timeScale);
+  await wait(700);
+  const usual = total(await paces(0.5));
+  check('打擊手感：慢動作時遊戲和動畫一起變慢，之後恢復', slow[1] / slow[0] < 0.5 && scale < 0.6 && usual[1] / usual[0] > 0.85, `${(slow[1] / slow[0]).toFixed(2)} 倍，動畫 ${scale.toFixed(2)}，之後 ${(usual[1] / usual[0]).toFixed(2)}`);
+
+  const give = (gun) => page.evaluate((g) => { const { game } = window.app; game.giveWeapon(game.players[0], g); }, gun);
+  const turret = () => page.evaluate(() => window.app.scene.turret.texture.key);
+  for (const [gun, text] of [['gatling', '一次掃五排'], ['shotgun', '子彈更多'], ['lightning', '7 隻'], ['ice', '凍得更多'], ['firework', '煙火炸得更大']]) {
+    await give(gun);
+    await wait(150);
+    const first = await turret();
+    await give(gun);
+    // 上一把的說明還沒播完時會排隊
+    await until(page, (t) => document.getElementById('hint').textContent.includes(t), text);
+    check(`進化：第二把 ${gun} 換成特別版，說明差在哪裡`, first.endsWith(`/${gun}`) && (await turret()).endsWith(`/${gun}+`), await words(page, 'hint'));
+    await page.screenshot({ path: `${out}/feel-${gun}.png` });
+  }
+  check('手感組：沒有錯誤訊息', page.problems.length === 0, page.problems.join());
+  await page.context().close();
+}
+
+/** 減少動態效果時不停格；圖鑑寫出弱點；擊破魔王真的會放慢 */
+async function feelMore() {
+  const calm = await open({ viewport: { width: 900, height: 600 }, reducedMotion: 'reduce' });
+  await calm.click('#go-street');
+  await wait(300);
+  const held = await calm.evaluate(() => { const { tempo } = window.app; tempo.stop(1); tempo.linger(); return [tempo.held, tempo.slow]; });
+  check('減少動態效果：不停格也不放慢', held.join() === '0,0', held.join());
+  await calm.context().close();
+
+  const page = await open({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true }, { profile: JSON.stringify({ tickets: 0, owned: [], worn: {}, beaten: { gas: 3, office: 9 } }) });
+  await page.click('#open-dex');
+  await page.click('#dex-gas');
+  const gas = await words(page, 'dex-text');
+  await page.screenshot({ path: `${out}/feel-dex.png` });
+  await page.click('#dex-office');
+  check('圖鑑：大怪寫出弱點，小怪沒有', gas.endsWith('弱點是桶頂的閥門。') && !(await words(page, 'dex-text')).includes('弱點'), gas);
+  await page.click('#dex-fat');
+  check('圖鑑：還沒打倒過不會先說破', !(await words(page, 'dex-text')).includes('弱點'));
+  await page.click('#dex .back');
+  await page.click('#go-street');
+  await wait(300);
+  await page.evaluate(() => { const { tempo, game } = window.app; window.slowed = 0; const linger = tempo.linger.bind(tempo); tempo.linger = () => { linger(); window.slowed = tempo.slow; }; game.boss.clock = 45; });
+  // 魔王要開著槍才會來
+  await page.evaluate(() => { window.app.controls.trigger = true; });
+  await until(page, () => window.app.game.boss.stage === 'tap');
+  for (let i = 0; i < 40 && await page.evaluate(() => window.app.game.boss.stage === 'tap'); i++) { await page.touchscreen.tap(120 + (i % 3) * 40, 260); await wait(40); }
+  await until(page, () => window.slowed > 0 || window.app.game.boss.stage === 'idle');
+  check('打擊手感：擊破魔王會放慢', (await page.evaluate(() => window.slowed)) > 0.5);
+  check('手感組（手機）：沒有錯誤訊息', page.problems.length === 0, page.problems.join());
+  await page.context().close();
+}
+
 const groups = {
+  feel: [feel, feelMore],
   cards: [cards, () => cardsTouch('選牌直式', { width: 375, height: 553 }), () => cardsTouch('選牌橫式', { width: 667, height: 375 })],
   book: [shopping, broken],
   daily: [daily],

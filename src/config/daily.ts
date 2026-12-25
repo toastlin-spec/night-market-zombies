@@ -27,38 +27,38 @@ export const RULES: Record<RuleId, Rule> = {
       monsters: Object.fromEntries(Object.entries(c.monsters).map(([kind, m]) => [kind, { ...m, tickets: m.tickets + 1 }])) as GameConfig['monsters'],
       perks: without(c, 'share'),
     }),
-    goal: { street: 350, harbor: 270, station: 260, hill: 180 },
+    goal: { street: 340, harbor: 290, station: 290, hill: 230 },
   },
   shotgun: {
     name: '散彈槍之夜', text: '一路都拿散彈槍，空投和箱子都送子彈',
     // 散彈槍開得慢，子彈照原本的給會打不完
     tweak: (c) => ({ ...c, only: 'shotgun', coins: 4, crate: { ...c.crate, ammo: 2 }, special: { ...c.special, guns: ['shotgun'], ammo: { ...c.special.ammo, shotgun: 6 } }, perks: without(c, 'pierce', 'chain', 'long') }),
-    goal: { street: 340, harbor: 400, station: 270, hill: 380 },
+    goal: { street: 310, harbor: 330, station: 250, hill: 360 },
   },
   rocket: {
     name: '導彈特賣', text: '導彈充能快兩倍',
     tweak: (c) => ({ ...c, rocket: { ...c.rocket, need: c.rocket.need / 2 } }),
-    goal: { street: 370, harbor: 320, station: 290, hill: 240 },
+    goal: { street: 320, harbor: 330, station: 330, hill: 290 },
   },
   giants: {
     name: '大怪出巡', text: '大隻的殭屍多三倍',
     tweak: (c) => ({ ...c, spawn: { ...c.spawn, weights: reweigh(c, (kind) => (giant(c, kind) ? 3 : 1)) } }),
-    goal: { street: 250, harbor: 210, station: 150, hill: 150 },
+    goal: { street: 270, harbor: 230, station: 190, hill: 180 },
   },
   feast: {
     name: '加菜日', text: '一開局先選兩張強化',
     tweak: (c) => ({ ...c, perks: { ...c.perks, opening: 2 } }),
-    goal: { street: 300, harbor: 260, station: 270, hill: 210 },
+    goal: { street: 290, harbor: 290, station: 250, hill: 250 },
   },
   combo: {
     name: '連擊派對', text: '連中 3 發就 2 倍，8 發 3 倍，15 發 4 倍',
     tweak: (c) => ({ ...c, combo: { steps: [3, 8, 15] } }),
-    goal: { street: 230, harbor: 240, station: 220, hill: 170 },
+    goal: { street: 250, harbor: 220, station: 250, hill: 230 },
   },
   crowd: {
     name: '夜市大塞車', text: '殭屍來得更快、更多',
     tweak: (c) => ({ ...c, spawn: { ...c.spawn, every: c.spawn.every * 0.65, cap: 32 } }),
-    goal: { street: 260, harbor: 230, station: 170, hill: 190 },
+    goal: { street: 260, harbor: 240, station: 210, hill: 190 },
   },
 };
 

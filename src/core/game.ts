@@ -240,11 +240,11 @@ export class Game {
     return this.evolved(player) ? { evolved: true } : {};
   }
 
-  /** 弱點在準星平面上的位置；沒有弱點就是 undefined */
-  weakOf(t: Target): (Aim & { r: number }) | undefined {
+  /** 弱點在準星平面上的位置；沒有弱點就是 undefined。畫面會傳入補到這一刻的位置 */
+  weakOf(t: Target, at: Spot = t): (Aim & { r: number }) | undefined {
     if (!isMonster(t.kind)) return undefined;
     const { weak, w } = this.config.monsters[t.kind];
-    return weak && weakAt(t, weak, w, this.leaping(t), this.config.camera);
+    return weak && weakAt({ ...t, x: at.x, y: at.y, dist: at.dist }, weak, w, this.leaping(t), this.config.camera);
   }
 
   private hitsWeak(t: Target, u: number, v: number): boolean {

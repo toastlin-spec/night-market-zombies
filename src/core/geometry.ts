@@ -1,6 +1,8 @@
 import { CONFIG, type GameConfig, type MonsterKind, type TargetKind, type WeakSpot } from '../config';
 import type { Aim, Spot, Target } from './types';
 
+/** 停格、震動用：8 滴血以上才算大怪 */
+export const isBig = (kind: TargetKind) => isMonster(kind) && CONFIG.monsters[kind].hp >= 8;
 export const isMonster = (kind: TargetKind): kind is MonsterKind => kind !== 'crate' && kind !== 'airdrop';
 
 export type Camera = GameConfig['camera'];

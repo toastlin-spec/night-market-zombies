@@ -1,9 +1,10 @@
 import * as Phaser from 'phaser';
 import { CONFIG, SCENES, type SceneId } from './config';
 import { DAILY, dailyOf, RULES, type Daily } from './config/daily';
-import { PLACES as PLACE_NAMES, type DexId } from './config/dex';
+import { GUNS, PLACES as PLACE_NAMES, type DexId } from './config/dex';
 import { FEATS, type FeatId } from './config/feats';
 import { Game, TICKS_PER_SECOND } from './core/game';
+import { isBig, isMonster } from './core/geometry';
 import type { GameEvent, PlayerInput } from './core/types';
 import { Feats } from './feats';
 import { beat, claim, finishDaily, readProfile, type Profile } from './profile';
@@ -19,6 +20,7 @@ import { drawHarbor } from './view/harbor';
 import { drawHill } from './view/hill';
 import { drawStation } from './view/station';
 import { drawStreet, streetViewBox } from './view/street';
+import { Tempo } from './view/tempo';
 import { createArt, FONT } from './view/textures';
 
 const STEP = 1000 / TICKS_PER_SECOND;
@@ -42,6 +44,10 @@ class App {
   private game = this.backdrop();
   private lag = 0;
   private hasFired = false;
+  /** 停格和慢動作 */
+  private readonly tempo = new Tempo(matchMedia('(prefers-reduced-motion: reduce)').matches);
+  /** 打開網頁後說明過一次弱點就不再說 */
+  private toldWeak = false;
   private tally = newTally();
   private readonly best = Object.fromEntries(PLACES.map((id) => [id, Number(load(BEST_KEYS[id])) || 0])) as Record<SceneId, number>;
   /** 沒有存檔時，把以前的最佳紀錄加起來當開戶禮 */
@@ -139,6 +145,7 @@ class App {
     } else this.hud.best(this.best, this.place);
     this.game.drainEvents();
     this.lag = 0;
+    this.tempo.reset();
     this.hasFired = false;
     this.tally = newTally();
     this.fresh.clear();
@@ -267,8 +274,11 @@ class App {
   private frame(delta: number): void {
     const { scene } = this;
     const aimPx = { x: this.controls.x * scene.density, y: this.controls.y * scene.density };
+    // 停格和慢動作時，遊戲和動畫一起變慢；準星照樣跟著手
+    const pace = this.mode === 'playing' ? this.tempo.advance(delta) : delta;
+    scene.tweens.timeScale = delta > 0 ? pace / delta : 1;
     if (this.mode !== 'paused') {
-      this.lag = Math.min(this.lag + delta, STEP * MAX_STEPS);
+      this.lag = Math.min(this.lag + pace, STEP * MAX_STEPS);
       while (this.lag >= STEP) {
         this.lag -= STEP;
         this.game.step(this.mode === 'playing' ? [this.input(aimPx)] : []);
@@ -276,9 +286,12 @@ class App {
       }
       const events = this.game.drainEvents();
       scene.play(events, this.game, aimPx);
-      if (this.mode === 'playing') this.react(events);
+      if (this.mode === 'playing') {
+        this.feel(events);
+        this.react(events);
+      }
     }
-    scene.draw({ game: this.game, lead: this.mode === 'paused' ? 0 : this.lag / 1000, aim: aimPx, armed: this.mode === 'playing' || this.mode === 'paused', delta: this.mode === 'paused' ? 0 : delta });
+    scene.draw({ game: this.game, lead: this.mode === 'paused' ? 0 : this.lag / 1000, aim: aimPx, armed: this.mode === 'playing' || this.mode === 'paused', delta: this.mode === 'paused' ? 0 : pace });
     if (this.mode === 'playing') this.hud.update(this.game, this.hasFired, this.controls.trigger);
   }
 
@@ -294,6 +307,15 @@ class App {
     };
   }
 
+  /** 自己打倒大怪、導彈命中時停一下，擊破魔王時放慢 */
+  private feel(events: readonly GameEvent[]): void {
+    for (const e of events) {
+      if (e.type === 'boss' && e.stage === 'broken') this.tempo.linger();
+      else if (e.type === 'impact' && e.player === 0) this.tempo.stop(0.12);
+      else if (e.type === 'kill' && e.player === 0 && isBig(e.kind)) this.tempo.stop(0.07);
+    }
+  }
+
   private react(events: readonly GameEvent[]): void {
     const { sound } = this;
     let over = false;
@@ -303,11 +325,20 @@ class App {
       switch (e.type) {
         case 'shot': this.hasFired = true; sound.play(e.weapon); break;
         case 'empty': sound.play('empty'); break;
-        case 'hit': sound.play('hit'); break;
+        case 'hit': sound.play(e.weak ? 'weak' : 'hit'); break;
+        case 'spawn':
+          if (this.toldWeak || !isMonster(e.kind) || !CONFIG.monsters[e.kind].weak) break;
+          this.toldWeak = true;
+          this.hud.note('打大怪身上的靶心，傷害兩倍', 3);
+          break;
         case 'kill': this.tally[e.kind]++; this.meet(e.kind); sound.play(e.tickets >= 4 ? 'bigKill' : 'kill'); break;
         case 'explode': sound.play(e.small ? 'cracker' : 'explode'); break;
         case 'open': this.tally.crate++; if (e.reward === 'ammo') sound.play('ammo'); break;
-        case 'weapon': if (e.weapon !== 'pistol') sound.play('weapon'); break;
+        case 'weapon':
+          if (e.weapon === 'pistol') break;
+          sound.play(e.now ? 'evolve' : 'weapon');
+          if (e.now) this.hud.note(GUNS[e.weapon].text, 2.4);
+          break;
         case 'aim': sound.play('aim'); break;
         case 'launch': sound.play('launch'); break;
         case 'impact': sound.play('impact'); break;
@@ -428,7 +459,7 @@ class App {
 async function boot(): Promise<void> {
   $('street').innerHTML = drawStreet();
   // 字型載不到就用系統字型，不讓玩家乾等
-  const font = document.fonts.load(FONT.replace('%', '40'), '+0123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成射氣球收攤大獎冰算命仙登場煙火砲擊×斷了！').catch(() => undefined);
+  const font = document.fonts.load(FONT.replace('%', '40'), '+0123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成射氣球收攤大獎冰算命仙登場煙火砲擊×斷了！五管爆米花雷雨剉跨年武器進化弱點').catch(() => undefined);
   await Promise.race([font, new Promise((done) => setTimeout(done, 2500))]);
   const art = await createArt();
   const scene = new StreetScene(art);

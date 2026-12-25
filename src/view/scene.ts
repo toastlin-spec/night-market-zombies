@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { CONFIG, SCENES, type SceneId, type TargetKind } from '../config';
 import { Dragon, Gallery, Octopus, Seer, TeaBoss } from '../core/boss';
 import type { Game } from '../core/game';
-import { inCircle, isMonster, project, WAIST } from '../core/geometry';
+import { inCircle, isBig, isMonster, project, WAIST } from '../core/geometry';
 import { advance } from '../core/route';
 import type { Aim, GameEvent, Spot, Target } from '../core/types';
 import { BossView } from './boss';
@@ -13,7 +13,7 @@ import { drawBar, drawBlastZone, drawBolt, drawGauge, drawReticle, type Point } 
 import { layoutFor, toAim, toScreen, type Layout } from './layout';
 import { characterKey, CRATES, framesOf, isProp, skinIndex, type ArtKind } from './sprites';
 import { baseArt, turretArt } from './skins';
-import { ART, BOSS_ART, label, SEAT_COLORS, type Art } from './textures';
+import { ART, BOSS_ART, label, SEAT_COLORS, WEAK_ART, type Art } from './textures';
 import { TrainView } from './train';
 
 type Image = Phaser.GameObjects.Image;
@@ -25,6 +25,8 @@ interface Actor {
   shadow: Image;
   body: Image;
   value: Image | undefined;
+  /** 弱點上的靶心 */
+  weak: Image | undefined;
   /** 被打中後的閃白與震動，1 遞減到 0 */
   hurt: number;
   phase: number;
@@ -141,6 +143,8 @@ export class StreetScene extends Phaser.Scene {
   private recoil = 0;
   private shake = 0;
   private lastBlast = -10;
+  /** 上次跳出「弱點！」的時間（毫秒），不要每一槍都跳 */
+  private lastWeak = -1000;
   /** 放過幾發煙火，用來輪流換顏色 */
   private fired = 0;
 
@@ -190,9 +194,9 @@ export class StreetScene extends Phaser.Scene {
   }
 
   /** 每種外觀用到才畫一次 */
-  private turretKey(weapon: Parameters<typeof turretArt>[1]): string {
-    const key = `${this.worn.turret}/${weapon}`;
-    if (!this.textures.exists(key)) this.textures.addCanvas(key, turretArt(this.worn.turret, weapon));
+  private turretKey(weapon: Parameters<typeof turretArt>[1], evolved = false): string {
+    const key = `${this.worn.turret}/${weapon}${evolved ? '+' : ''}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, turretArt(this.worn.turret, weapon, evolved));
     return key;
   }
 
@@ -224,7 +228,7 @@ export class StreetScene extends Phaser.Scene {
     this.bars.clear();
     this.train.draw(this.place === 'station' ? game.train : undefined, this.layout, frozen ? 0 : lead);
     const zone = armed && (launcher.aiming || launcher.flight) ? this.blastZone(game, aim) : undefined;
-    for (const target of game.targets) this.drawTarget(game, target, frozen ? 0 : lead, dt, frozen, zone?.caught.has(target.id) ?? false);
+    for (const target of game.targets) this.drawTarget(game, target, frozen ? 0 : lead, dt, frozen, zone?.caught.has(target.id) ?? false, armed);
     this.drawTurret(game, aim, armed, dt);
     if (zone) drawBlastZone(this.reticle, zone, zone.radius, this.lineScale(), zone.left, this.time.now * 0.0015);
     this.drawMissile(game, dt);
@@ -251,7 +255,7 @@ export class StreetScene extends Phaser.Scene {
           for (const b of e.bullets) {
             const end = toScreen(this.layout, b.u, b.v);
             if (e.weapon === 'lightning') this.bolts.push({ from: muzzle, to: end, left: BOLT_SECONDS });
-            else this.tracer(muzzle, end, e.weapon === 'pistol' ? 0.6 : 0.75, e.weapon === 'ice' ? 0x8fe4ff : e.weapon === 'firework' ? 0xff9fd0 : undefined);
+            else this.tracer(muzzle, end, e.weapon === 'pistol' ? 0.6 : e.evolved ? 0.95 : 0.75, e.weapon === 'ice' ? 0x8fe4ff : e.weapon === 'firework' ? 0xff9fd0 : e.evolved ? 0xffd93b : undefined);
             if (b.hit !== undefined) this.flash('bang', end.x, end.y, 0.5, 110);
           }
           this.recoil = 1;
@@ -260,6 +264,7 @@ export class StreetScene extends Phaser.Scene {
         case 'hit': {
           const actor = this.actors.get(e.id);
           if (actor) actor.hurt = 1;
+          if (e.weak && actor?.weak?.visible) this.playWeak(actor.weak);
           break;
         }
         case 'kill': {
@@ -268,6 +273,11 @@ export class StreetScene extends Phaser.Scene {
           const by = game.players[e.player]!.aim;
           this.launch(e.id, mate < 0 ? aim.x : toScreen(this.layout, by.u, by.v).x);
           this.burst('smoke', mate < 0 ? 6 : 3, p.x, p.y, p.s);
+          if (mate < 0 && isBig(e.kind)) {
+            this.flash('ring', p.x, p.y, 1.5 * p.s, 300, 0.25);
+            this.burst('spark', 12, p.x, p.y, p.s * 1.2);
+            this.shake = Math.max(this.shake, 0.55);
+          }
           if (mate < 0) this.popTickets(e.tickets, p.x, p.y - 110 * p.s, p.s);
           else this.popMate(e.tickets, p.x, p.y - 110 * p.s, mate);
           break;
@@ -301,7 +311,13 @@ export class StreetScene extends Phaser.Scene {
           break;
         }
         case 'weapon':
-          if (e.weapon !== 'pistol') this.banner(`pop-${e.weapon}`);
+          if (e.weapon === 'pistol') break;
+          if (e.now) {
+            // 兩行字比較高，縮小放在提示那行字的下方
+            const wide = this.layout.width > this.layout.height;
+            this.banner(`evolve-${e.weapon}`, wide ? 0.47 : this.clearLine() + 0.07, wide ? 0.34 : 0.7, 1300);
+            this.powerUp();
+          } else this.banner(`pop-${e.weapon}${e.evolved ? '+' : ''}`);
           break;
         case 'chain': {
           const from = this.pointOf(e.from, WAIST);
@@ -314,7 +330,7 @@ export class StreetScene extends Phaser.Scene {
         }
         case 'freeze': {
           const p = this.pointOf(e.at, WAIST);
-          const size = (game.config.ice.radius * p.s) / 128;
+          const size = ((e.evolved ? game.config.evolve : game.config).ice.radius * p.s) / 128;
           this.flash('ring', p.x, p.y, size, 360, 0.15, 0x8fe4ff);
           this.flash('glow', p.x, p.y, size * 0.9, 260, 0.5, 0x8fe4ff);
           this.burst('shard', 8, p.x, p.y, p.s);
@@ -322,7 +338,7 @@ export class StreetScene extends Phaser.Scene {
         }
         case 'firework': {
           const p = toScreen(this.layout, e.u, e.v);
-          const size = (game.config.firework.radius * this.layout.k) / 116;
+          const size = ((e.evolved ? game.config.evolve : game.config).firework.radius * this.layout.k) / 116;
           const [a, b] = [0, 2].map((i) => FIREWORK_TINTS[(this.fired + i) % FIREWORK_TINTS.length]!);
           this.fired++;
           this.flash('ring', p.x, p.y, size, 380, 0.25, a);
@@ -401,12 +417,9 @@ export class StreetScene extends Phaser.Scene {
           } else this.pop('combo-lost', aim.x, y, 0.6, 600);
           break;
         }
-        case 'perk': {
-          const { x, y, scale } = this.turretBase();
-          this.flash('ring', x, y, 1.5 * scale, 480, 0.2, 0xffd93b);
-          this.burst('spark', 22, x, y - 40 * scale, scale);
+        case 'perk':
+          this.powerUp();
           break;
-        }
         case 'treat':
           for (const seat of this.seats) this.flyTicket(seat.goal.x, seat.goal.y, this.ticketGoal, 0, 0.9);
           this.pop(`pop-${e.tickets}`, this.ticketGoal.x, this.ticketGoal.y - 54 * this.density, 0.7, 900, 0xff9fd0);
@@ -430,6 +443,23 @@ export class StreetScene extends Phaser.Scene {
           break;
       }
     }
+  }
+
+  /** 砲台變強：光圈和火花 */
+  private powerUp(): void {
+    const { x, y, scale } = this.turretBase();
+    this.flash('ring', x, y, 1.5 * scale, 480, 0.2, 0xffd93b);
+    this.burst('spark', 22, x, y - 40 * scale, scale);
+  }
+
+  private playWeak({ x, y, displayWidth }: Image): void {
+    const size = displayWidth / WEAK_ART.size;
+    this.flash('bang', x, y, 0.55, 150, 0.7, 0xffe14a);
+    this.flash('ring', x, y, size * 0.9, 240, 0.4, 0xffe14a);
+    this.burst('spark', 4, x, y, size * 1.4, 0xffe14a);
+    if (this.time.now - this.lastWeak < 700) return;
+    this.lastWeak = this.time.now;
+    this.pop('pop-weak', x, y - 34 * this.layout.k, 0.55, 520);
   }
 
   private playBoss(stage: 'enter' | 'tap' | 'broken' | 'gone', center: Aim | undefined): void {
@@ -617,7 +647,7 @@ export class StreetScene extends Phaser.Scene {
     return { ...toScreen(this.layout, u, v), s: s * this.layout.k };
   }
 
-  private drawTarget(game: Game, t: Target, lead: number, dt: number, frozen: boolean, marked: boolean): void {
+  private drawTarget(game: Game, t: Target, lead: number, dt: number, frozen: boolean, marked: boolean, armed: boolean): void {
     const actor = this.actors.get(t.id) ?? this.enter(t);
     const still = frozen || !!t.frozen;
     const drift = t.pace ? Math.sign(t.lane - t.x) * t.pace * lead : 0;
@@ -666,6 +696,8 @@ export class StreetScene extends Phaser.Scene {
     else if (actor.hurt > 0.7) actor.body.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
     else actor.body.setTint(marked ? 0xff9a7a : t.frozen ? ICE_TINT : haze(s, HAZE[this.place])).setTintMode(Phaser.TintModes.MULTIPLY);
     this.drawIce(actor, t, p, size, show);
+    // 還沒爬上岸時看不到身體下半，也不標弱點
+    if (actor.weak) this.drawWeak(actor, armed && !frozen && sunk < 0.15 ? game.weakOf(t, now) : undefined, show);
     if (t.stay !== undefined) {
       this.seerAt = { x: t.x, y: t.y, dist: t.dist };
       drawBar(this.bars, { x: p.x, y: p.y - (t.h + 34) * size }, 190 * size, t.hp / game.config.monsters.seer.hp);
@@ -676,6 +708,16 @@ export class StreetScene extends Phaser.Scene {
     const ground = toScreen(this.layout, u, project(now.x, now.dist, now.y - lift, this.camera).v);
     actor.shadow.setPosition(ground.x, ground.y).setScale(size * (t.w / 110), size * 0.3).setAlpha(show * (lift > 0 ? 0.5 : 1) * Math.max(0, 1 - sunk * 4));
     actor.value?.setPosition(p.x, p.y - (t.kind === 'puffer' || t.walk ? t.h + 60 : 350) * size).setScale(Math.max(0.36 * this.layout.k, size * 0.72)).setAlpha(show).setDepth(actor.body.depth + 0.5);
+  }
+
+  /** 靶心就是弱點真正的位置和大小；太遠時畫到看得見為止 */
+  private drawWeak({ weak, body }: Actor, at: (Aim & { r: number }) | undefined, show: number): void {
+    weak!.setVisible(!!at);
+    if (!at) return;
+    const p = toScreen(this.layout, at.u, at.v);
+    const beat = this.calm ? 0 : this.time.now * 0.006;
+    const r = Math.max(at.r * this.layout.k, 6 * this.density) * (1 + Math.sin(beat) * 0.07);
+    weak!.setPosition(p.x, p.y).setScale(r / WEAK_ART.radius).setRotation(beat * 0.12).setAlpha(show * 0.95).setDepth(body.depth + 0.4);
   }
 
   /** 結冰時包一塊冰，化開時碎掉 */
@@ -703,6 +745,7 @@ export class StreetScene extends Phaser.Scene {
       shadow: this.take('shadow').setDepth(DEPTH.shadow),
       body: this.take(characterKey(art, skinIndex(art, t.look), 0)).setOrigin(0.5, ART.footY / ART.size),
       value: value ? this.take(`value-${value}`) : undefined,
+      weak: isMonster(t.kind) && CONFIG.monsters[t.kind].weak ? this.take('weak').setVisible(false) : undefined,
       hurt: 0,
       phase: t.look * 4,
       shown: 0,
@@ -722,6 +765,7 @@ export class StreetScene extends Phaser.Scene {
     this.thaw(actor);
     this.give(actor.shadow);
     if (actor.value) this.give(actor.value);
+    if (actor.weak) this.give(actor.weak);
     return actor.body;
   }
 
@@ -786,6 +830,7 @@ export class StreetScene extends Phaser.Scene {
     // 射氣球、打章魚燒和花燈龍一律用普通槍，不耗子彈
     const free = game.jackpot.active || (game.boss.active && game.boss instanceof Gallery);
     const weapon = free ? 'pistol' : player.weapon;
+    const evolved = !free && game.evolved(player);
     this.turret.setVisible(armed);
     this.base.setVisible(armed);
     this.muzzle.setVisible(armed && this.recoil > 0.35);
@@ -797,7 +842,7 @@ export class StreetScene extends Phaser.Scene {
     this.recoil = Math.max(0, this.recoil - dt * 9);
     const back = this.recoil * 9 * scale;
     this.turret
-      .setTexture(this.turretKey(launcher.aiming || launcher.flight ? 'rocket' : weapon))
+      .setTexture(launcher.aiming || launcher.flight ? this.turretKey('rocket') : this.turretKey(weapon, evolved))
       .setRotation(angle)
       .setPosition(x - Math.sin(angle) * back, y + Math.cos(angle) * back)
       .setScale(0.62 * scale);
@@ -806,7 +851,7 @@ export class StreetScene extends Phaser.Scene {
     this.muzzle.setPosition(tip.x, tip.y).setScale(0.42 * scale * (0.6 + this.recoil)).setRotation(this.recoil * 3);
     drawGauge(this.gauge, { x, y }, scale, launcher.charge / game.config.rocket.need, 0.5 + Math.sin(this.time.now * 0.012) / 2);
     if (launcher.aiming || launcher.flight || (game.boss.active && !free)) return;
-    drawReticle(this.reticle, aim, this.lineScale(), weapon, player.weaponLeft / player.weaponSeconds, player.ledger.ammo === 0 && !free, this.worn.reticle, this.time.now * 0.0015);
+    drawReticle(this.reticle, aim, this.lineScale(), weapon, player.weaponLeft / player.weaponSeconds, player.ledger.ammo === 0 && !free, this.worn.reticle, this.time.now * 0.0015, evolved);
   }
 
   private updateShake(dt: number): void {

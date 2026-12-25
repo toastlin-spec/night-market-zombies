@@ -1,3 +1,5 @@
+import type { SpecialWeapon } from '../config';
+import { GUNS } from '../config/dex';
 import { drawOctopusArms, drawRocket, INK } from './characters';
 import { canvas, star } from './paint';
 import { turret } from './skins';
@@ -5,6 +7,8 @@ import { loadSprites } from './sprites';
 
 /** 角色貼圖：512 見方才能產生縮小版，遠處的角色才不會閃爍 */
 export const ART = { size: 512, scale: 1.38, footY: 470 };
+/** 弱點的靶心 */
+export const WEAK_ART = { size: 128, radius: 44 };
 /** 魔王貼圖：原點在杯底中央 */
 export const BOSS_ART = { size: 1024, scale: 1.6, footY: 960 };
 /** 章魚燒魔王：top 是觸手貼圖頂端在準星平面上的高度 */
@@ -44,6 +48,34 @@ export function label(text: string, size: number, fill: string): HTMLCanvasEleme
     g.fillText(text, stroke, size * 0.78);
   });
 }
+
+/** 兩行字，上下置中 */
+const stack = (a: HTMLCanvasElement, b: HTMLCanvasElement) =>
+  canvas(Math.max(a.width, b.width), a.height + b.height - 18, (g) => {
+    for (const [img, y] of [[a, 0], [b, a.height - 18]] as const) g.drawImage(img, (g.canvas.width - img.width) / 2, y);
+  });
+
+/** 弱點的靶心：外圈半徑是 WEAK_ART.radius。中間留空，才看得到底下的閥門或引信 */
+const target = () =>
+  canvas(WEAK_ART.size, WEAK_ART.size, (g) => {
+    const [c, r] = [WEAK_ART.size / 2, WEAK_ART.radius];
+    g.lineCap = 'round';
+    for (const [width, color] of [[17, INK], [9, '#ffe14a']] as const) {
+      g.lineWidth = width;
+      g.strokeStyle = color;
+      g.beginPath();
+      g.arc(c, c, r, 0, Math.PI * 2);
+      g.stroke();
+      for (let i = 0; i < 4; i++) {
+        const [x, y] = [Math.cos((i * Math.PI) / 2), Math.sin((i * Math.PI) / 2)];
+        g.beginPath();
+        g.moveTo(c + x * (r - 14), c + y * (r - 14));
+        g.lineTo(c + x * (r + 11), c + y * (r + 11));
+        g.stroke();
+      }
+    }
+    for (const [size, color] of [[11, INK], [7, '#ff4d5e']] as const) { g.beginPath(); g.arc(c, c, size, 0, Math.PI * 2); g.fillStyle = color; g.fill(); }
+  });
 
 function radial(size: number, stops: [number, string][]): HTMLCanvasElement {
   return canvas(size, size, (g) => {
@@ -278,11 +310,15 @@ export async function createArt(): Promise<Art> {
   art.set('combo-3', label('連擊 ×3', 104, '#ff8f5a'));
   art.set('combo-4', label('連擊 ×4', 116, '#ff6b9a'));
   art.set('combo-lost', label('斷了', 72, '#cdbdf0'));
-  art.set('pop-gatling', label('機關槍！', 104, '#ffd93b'));
-  art.set('pop-shotgun', label('散彈槍！', 104, '#ff9d5a'));
-  art.set('pop-lightning', label('閃電槍！', 104, '#c79bff'));
-  art.set('pop-ice', label('冰爆槍！', 104, '#8fe4ff'));
-  art.set('pop-firework', label('煙火砲！', 104, '#ff9fd0'));
+  for (const [gun, color] of Object.entries({ gatling: '#ffd93b', shotgun: '#ff9d5a', lightning: '#c79bff', ice: '#8fe4ff', firework: '#ff9fd0' })) {
+    const { name: plain, special } = GUNS[gun as SpecialWeapon];
+    const name = label(`${special}！`, 104, color);
+    art.set(`pop-${gun}`, label(`${plain}！`, 104, color));
+    art.set(`pop-${gun}+`, name);
+    art.set(`evolve-${gun}`, stack(label('武器進化！', 72, '#fff8e0'), name));
+  }
+  art.set('pop-weak', label('弱點！', 72, '#ffe14a'));
+  art.set('weak', target());
   art.set('pop-seer', label('算命仙登場！', 104, '#d9b8ff'));
   art.set('pop-rocket', label('狂熱導彈！', 104, '#ff7a5c'));
   art.set('pop-broken', label('擊破！', 128, '#ffd93b'));

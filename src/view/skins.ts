@@ -1,4 +1,4 @@
-import type { WeaponKind } from '../config';
+import type { SpecialWeapon, WeaponKind } from '../config';
 import { INK } from './characters';
 import { canvas, star } from './paint';
 
@@ -169,9 +169,82 @@ const orb = (g: Pen) => {
   paint(g, '#ffe14a');
 };
 
-export function turretArt(id: string, weapon: Weapon): HTMLCanvasElement {
+/** 特別版的砲台：槍管更多，加上看得出是什麼的裝飾 */
+const EVOLVED: Record<SpecialWeapon, TurretSpec & { over: (g: Pen) => void }> = {
+  gatling: {
+    barrels: [[14, 58, 34, 100, '#ff8f2e'], [208, 58, 34, 100, '#ff8f2e'], [54, 36, 40, 122, '#ffb52e'], [162, 36, 40, 122, '#ffb52e'], [104, 12, 48, 146, '#ffe27a']], half: 114, body: '#d9301f',
+    over: (g) => { for (const [x, y] of [[31, 72], [225, 72], [74, 52], [182, 52], [128, 30]] as const) dot(g, x, y, 9, INK); },
+  },
+  // 紅白條紋的爆米花桶
+  shotgun: {
+    barrels: [], half: 96, body: '#b5432f',
+    over: (g) => {
+      const cup = () => { g.beginPath(); g.moveTo(44, 56); g.lineTo(212, 56); g.lineTo(196, 158); g.lineTo(60, 158); g.closePath(); };
+      cup();
+      paint(g, '#fff8e0');
+      g.save();
+      cup();
+      g.clip();
+      g.fillStyle = '#f0444f';
+      for (const x of [44, 96, 148, 200]) g.fillRect(x, 56, 26, 104);
+      g.restore();
+      cup();
+      g.stroke();
+      for (const [x, y, r] of [[62, 48, 20], [96, 36, 23], [132, 30, 25], [168, 38, 22], [198, 50, 18], [114, 54, 18], [150, 56, 18]] as const) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.lineWidth = 8; paint(g, '#ffe9a8'); dot(g, x - r * 0.3, y - r * 0.3, r * 0.3, '#fffdf0'); }
+    },
+  },
+  // 頂端是一朵帶電的烏雲
+  lightning: {
+    barrels: [[108, 60, 40, 100, '#e9dcff'], [70, 74, 116, 18, '#a45cff'], [70, 104, 116, 18, '#a45cff']], half: 86, body: '#4c1fae',
+    over: (g) => {
+      const puffs = [[84, 44, 24], [172, 44, 24], [110, 30, 27], [148, 32, 25], [128, 50, 26]] as const;
+      for (const [x, y, r] of puffs) { g.beginPath(); g.arc(x, y, r + 5, 0, Math.PI * 2); g.fillStyle = INK; g.fill(); }
+      for (const [x, y, r] of puffs) dot(g, x, y, r, '#cfd8ff');
+      g.beginPath();
+      for (const [x, y] of [[138, 24], [108, 58], [126, 58], [116, 90], [152, 50], [132, 50], [146, 24]] as const) g.lineTo(x, y);
+      g.closePath();
+      g.lineWidth = 7;
+      paint(g, '#ffe14a');
+    },
+  },
+  // 一碗剉冰
+  ice: {
+    barrels: [[96, 86, 64, 72, '#dff6ff'], [70, 112, 116, 18, '#5ab8ec']], half: 86, body: '#2460a8',
+    over: (g) => {
+      g.beginPath();
+      g.moveTo(62, 70);
+      g.quadraticCurveTo(76, 34, 104, 26);
+      g.quadraticCurveTo(128, -4, 152, 26);
+      g.quadraticCurveTo(180, 34, 194, 70);
+      g.closePath();
+      paint(g, '#f4fcff');
+      for (const [x, y] of [[104, 48], [128, 34], [152, 50], [128, 58]] as const) dot(g, x, y, 7, '#a8303c');
+      g.beginPath();
+      g.moveTo(50, 66);
+      g.lineTo(206, 66);
+      g.quadraticCurveTo(196, 112, 128, 112);
+      g.quadraticCurveTo(60, 112, 50, 66);
+      g.closePath();
+      paint(g, '#8fe4ff');
+    },
+  },
+  firework: {
+    barrels: [[40, 50, 52, 108, '#ff9fd0'], [164, 50, 52, 108, '#ff9fd0'], [84, 26, 88, 132, '#ff5a7c'], [74, 78, 108, 18, '#ffd95a'], [74, 112, 108, 18, '#ffd95a']], half: 104, body: '#8f1650',
+    over: (g) => {
+      star(g, 128, 34, 34, 15, 8);
+      paint(g, '#ffe14a');
+      for (const x of [66, 190]) { star(g, x, 54, 20, 9, 6); g.lineWidth = 7; paint(g, '#7fe3ff'); }
+    },
+  },
+};
+
+export function turretArt(id: string, weapon: Weapon, evolved = false): HTMLCanvasElement {
   const [skin, spec] = [SKINS[id], TURRETS[weapon]];
   const body = skin?.body ?? spec.body;
+  if (evolved && weapon in EVOLVED) {
+    const { over, ...more } = EVOLVED[weapon as SpecialWeapon];
+    return turret({ ...more, body: skin?.body ?? more.body }, over);
+  }
   if (skin && weapon === 'pistol') return turret({ barrels: [], half: 66, body }, skin.pistol);
   return turret({ ...spec, body }, weapon === 'lightning' ? orb : undefined);
 }

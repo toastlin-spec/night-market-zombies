@@ -24,6 +24,10 @@ const RETICLES: Record<WeaponKind, { hw: number; hh: number; color: number }> = 
   // 圈就是煙火炸開的範圍
   firework: { hw: CONFIG.firework.radius, hh: CONFIG.firework.radius, color: 0xff9fd0 },
 };
+/** 特別版的子彈範圍比較大，準星跟著變 */
+const WIDER: Partial<Record<WeaponKind, { hw: number; hh: number }>> = {
+  gatling: { hw: 96, hh: 26 }, shotgun: { hw: 108, hh: 28 }, lightning: { hw: 38, hh: 38 }, ice: { hw: 48, hh: 48 }, firework: { hw: CONFIG.evolve.firework.radius, hh: CONFIG.evolve.firework.radius },
+};
 
 const SPARKS = [0xff6b9a, 0xffd93b, 0x7fe3ff, 0x9dff8a];
 
@@ -59,8 +63,8 @@ function trimReticle(g: ReticlePen, style: string, { x, y }: Point, k: number, h
 }
 
 /** left：強力武器剩餘比例；empty：沒子彈 */
-export function drawReticle(g: ReticlePen, { x, y }: Point, k: number, weapon: WeaponKind, left: number, empty: boolean, style = '', turn = 0): void {
-  const spec = RETICLES[weapon];
+export function drawReticle(g: ReticlePen, { x, y }: Point, k: number, weapon: WeaponKind, left: number, empty: boolean, style = '', turn = 0, evolved = false): void {
+  const spec = { ...RETICLES[weapon], ...(evolved && WIDER[weapon]) };
   const color = empty ? 0xff6b6b : spec.color;
   const [hw, hh, tick] = [spec.hw * k, spec.hh * k, 9 * k];
   // 先畫深色粗線再畫亮色細線，在任何背景上都看得清楚

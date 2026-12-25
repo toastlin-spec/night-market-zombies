@@ -10,6 +10,8 @@
 每一局都不太一樣，打完還有東西可以收集：
 
 - **連擊**：連續打中 5 次彩票 2 倍，15 次 3 倍；打空就歸零
+- **大怪弱點**：瓦斯桶的閥門、鞭炮人的引信、舞獅額頭的鏡子……10 種大怪身上有靶心，打中扣兩倍
+- **武器進化**：同一局第二次拿到同一種強力武器，就變成特別版，例如五管機關槍、爆米花散彈槍
 - **三選一強化**：每點亮一盞燈籠，從三張牌選一張，共 8 種，只在這局有效
 - **彩票兌獎所**：用累積的彩票換砲台、準星和隊友服裝，只換外觀，不會變強
 - **殭屍圖鑑**：21 種怪和魔王，打倒過就解鎖
@@ -34,12 +36,12 @@ npm run build      # 打包到 dist/
 ```bash
 npx vite build --mode test --outDir testbuild && npx vite preview --outDir testbuild --port 4179
 node scripts/play.mjs http://localhost:4179/ shots
-# 只跑其中一組：最後加上 cards、book、pages、play、special、harbor、station 或 hill
+# 只跑其中一組：最後加上 cards、book、daily、rules、feel、pages、play、special、harbor、station 或 hill
 ```
 
 - `src/core/`：規則，不認得畫面，可單獨測試（`route.ts` 路線、`train.ts` 列車、`rocket.ts` 導彈、`boss.ts` 魔王、`mission.ts` 任務、`jackpot.ts` 大獎、`ally.ts` 隊友、`combo.ts` 連擊、`perks.ts` 三選一強化）
 - `src/config/`：所有數值；一個場景就是一份設定（`SCENES`），規則不判斷現在是哪個場景；兌獎所的商品在 `shop.ts`，圖鑑的介紹在 `dex.ts`，每日挑戰的規則在 `daily.ts`，成就在 `feats.ts`；車站和山城的路線、背景共用 `station.ts`、`hill.ts` 的尺寸
 - `src/profile.ts`：錢包、外觀、圖鑑、成就和集點卡的存檔；`src/feats.ts` 看著一局發生的事，累計成就的數字
-- `src/view/`：角色圖（`sprites.ts`）、街道（`street.ts`）、漁港（`harbor.ts`）、車站（`station.ts`、`train.ts`）、山城（`hill.ts`、`dragon.ts`）、砲台外觀和隊友服裝（`skins.ts`）、強化的牌（`cards.ts`）、兌獎所和圖鑑（`book.ts`）、每日挑戰和成就（`board.ts`）、魔王、特效、計分板、音效
+- `src/view/`：角色圖（`sprites.ts`）、街道（`street.ts`）、漁港（`harbor.ts`）、車站（`station.ts`、`train.ts`）、山城（`hill.ts`、`dragon.ts`）、砲台外觀和隊友服裝（`skins.ts`）、強化的牌（`cards.ts`）、兌獎所和圖鑑（`book.ts`）、每日挑戰和成就（`board.ts`）、停格和慢動作（`tempo.ts`）、魔王、特效、計分板、音效
 - `public/art/`：角色圖，用 Nano Banana 繪製。清單和提示詞在 `scripts/art/characters.json`，換圖的步驟在 `scripts/art.py` 開頭
 - `src/input/`：滑鼠、觸控

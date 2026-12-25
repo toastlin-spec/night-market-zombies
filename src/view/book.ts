@@ -100,6 +100,6 @@ export class Book {
     $('dex-looks').innerHTML = isMonster(id) ? lookIcons(id).join('') : bossIcon(id as BossKind);
     $('dex-name').textContent = times ? DEX[id].name : '？？？';
     $('dex-facts').textContent = times ? `${worth}　打倒 ${amount(times)} 次　出沒：${where}` : `出沒：${where}`;
-    $('dex-text').textContent = times ? DEX[id].text : '還沒打倒過，先去會會牠。';
+    $('dex-text').textContent = times ? DEX[id].text + (DEX[id].weak ? `弱點是${DEX[id].weak}。` : '') : '還沒打倒過，先去會會牠。';
   }
 }
