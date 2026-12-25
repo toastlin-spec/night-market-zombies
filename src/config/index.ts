@@ -8,6 +8,8 @@ export type MonsterKind = 'office' | 'rider' | 'gas' | 'fat' | 'crab' | 'puffer'
 export type TargetKind = MonsterKind | 'crate' | 'airdrop';
 export type SpecialWeapon = 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework';
 export type WeaponKind = 'pistol' | SpecialWeapon;
+/** 三選一強化，只在這一局有效 */
+export type PerkId = 'ammo' | 'pierce' | 'chain' | 'long' | 'charge' | 'blast' | 'steady' | 'share';
 export type BossKind = 'tea' | 'octopus' | 'seer' | 'dragon';
 export type SceneId = 'street' | 'harbor' | 'station' | 'hill';
 
@@ -50,7 +52,7 @@ export interface WeaponSpec {
 export interface TrainSpec { first: number; away: number; arrive: number; open: number; leave: number; crowd: number }
 
 export const CONFIG = {
-  coins: 8,
+  coins: 7,
   shotsPerCoin: 20,
   /** 子彈剩這麼多以下時，投幣鈕閃爍 */
   lowAmmo: 5,
@@ -166,6 +168,34 @@ export const CONFIG = {
     pause: 1, enterSeconds: 1.5, seconds: 10, restSeconds: 0.5, rate: 4,
     perRow: 8, spacing: 74,
     rows: [{ y: 204, r: 33, sway: 0 }, { y: 98, r: 27, sway: 0 }, { y: 2, r: 20, sway: 28 }],
+  },
+
+  /** 連擊：連中 steps 發，打倒怪的彩票就變 2 倍、3 倍；打空一次歸零 */
+  combo: { steps: [5, 15] },
+
+  /**
+   * 三選一強化：每點亮一盞燈籠選一次。cards 是牌組，max 是同一張最多選幾次；delay 是燈籠亮後隔多久出現，guard 是剛出現時不能選的秒數。
+   * 有陣列的欄位依序是選一次、選兩次時的數值。
+   */
+  perks: {
+    cards: ['ammo', 'pierce', 'chain', 'long', 'charge', 'blast', 'steady', 'share'] as PerkId[],
+    choices: 3, delay: 0.7, guard: 0.6,
+    /** 立刻多幾發子彈 */
+    ammo: { max: 2, bullets: 12 },
+    /** 普通槍打中後，再打中後面幾隻 */
+    pierce: { max: 1, extra: 1 },
+    /** 普通槍每打中 every 次，電到附近 count 隻 */
+    chain: { max: 2, every: [4, 2], radius: 300, count: 2, damage: 1 },
+    /** 之後拿到的強力武器多用幾秒；不多送子彈，否則一局會打不完 */
+    long: { max: 2, seconds: 2 },
+    /** 導彈充能快多少 */
+    charge: { max: 2, faster: 0.4 },
+    /** 導彈的爆炸圈放大幾倍，炸倒的每一隻再多給 tip 張 */
+    blast: { max: 1, wider: 1.5, tip: 1 },
+    /** 打空不斷連擊，每 every 秒一次 */
+    steady: { max: 1, every: 3 },
+    /** 隊友合計每打倒 every 隻，請你幾張 */
+    share: { max: 2, every: 5, tickets: [2, 4] },
   },
 
   /** 準星的容許誤差 */

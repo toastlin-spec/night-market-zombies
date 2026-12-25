@@ -41,7 +41,7 @@ export class Ally {
     const out = new Set(game.targets.filter((t) => t.claimed !== undefined && game.time - t.claimed < claim));
     for (const { launcher, aim } of game.humans) {
       const { u, v } = launcher.flight ?? aim;
-      for (const t of inCircle(game.targets, u, v, launcher.busy ? this.config.rocket.radius : near, this.config.camera)) out.add(t);
+      for (const t of inCircle(game.targets, u, v, launcher.busy ? launcher.radius : near, this.config.camera)) out.add(t);
     }
     return out;
   }

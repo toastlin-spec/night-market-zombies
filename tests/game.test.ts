@@ -5,17 +5,17 @@ import type { GameEvent } from '../src/core/types';
 import { at, fire, GUNS, idle, of, p, quiet, run } from './helpers';
 
 describe('投幣', () => {
-  it('開場自動投第一枚：20 發、剩 7 枚', () => {
+  it('開場自動投第一枚：20 發、剩 6 枚', () => {
     const g = new Game({ seed: 1, config: quiet() });
     expect(p(g).ledger.ammo).toBe(20);
-    expect(p(g).ledger.coins).toBe(7);
+    expect(p(g).ledger.coins).toBe(6);
   });
 
   it('按一下加 20 發；代幣用完後沒有作用', () => {
     const g = new Game({ seed: 1, config: quiet() });
     for (let i = 0; i < 20; i++) g.step([{ ...idle, coin: true }]);
     expect(p(g).ledger.coins).toBe(0);
-    expect(p(g).ledger.ammo).toBe(160);
+    expect(p(g).ledger.ammo).toBe(140);
   });
 });
 
@@ -310,7 +310,7 @@ describe('整體性質', () => {
     while (g.phase === 'playing' && n++ < 60 * 400) {
       const t = g.targets[0];
       const empty = p(g).ledger.ammo === 0;
-      g.step([t ? at(t, { coin: empty }) : { ...fire, coin: empty }]);
+      g.step([{ ...(t ? at(t) : fire), coin: empty, pick: 0 }]);
       for (const e of g.drainEvents()) log.push(JSON.stringify(e));
     }
     return { g, log };
@@ -321,7 +321,7 @@ describe('整體性質', () => {
     expect(play(42).log).not.toEqual(play(43).log);
   });
 
-  it('整局下來帳本總數等於各來源加總，且彩票等於打怪、任務、魔王、大獎所得', () => {
+  it('整局下來帳本總數等於各來源加總，且彩票等於打怪、任務、魔王、大獎、隊友請客所得', () => {
     for (const seed of [1, 2, 3]) {
       const { g, log } = play(seed);
       expect(g.phase).toBe('over');
@@ -330,7 +330,7 @@ describe('整體性質', () => {
       expect(sum(l.bySource('ammo'))).toBe(l.ammo);
       expect(sum(l.bySource('tickets'))).toBe(l.tickets);
       const won = log.map((s) => JSON.parse(s) as GameEvent);
-      const gains = [...of(won, 'kill').filter((e) => e.player === 0), ...of(won, 'mission'), ...of(won, 'bossHit'), ...of(won, 'jackpot')];
+      const gains = [...of(won, 'kill').filter((e) => e.player === 0), ...of(won, 'mission'), ...of(won, 'bossHit'), ...of(won, 'jackpot'), ...of(won, 'treat')];
       expect(gains.reduce((a, e) => a + e.tickets, of(won, 'pop').length)).toBe(l.tickets);
       expect(Object.keys(l.bySource('tickets'))).toEqual(expect.arrayContaining(['office', 'mission']));
     }

@@ -6,8 +6,13 @@ export class Launcher {
   charge = 0;
   aimLeft = 0;
   flight: (Aim & { left: number }) | undefined;
+  /** 爆炸圈的大小、充能的倍數；強化會改 */
+  radius: number;
+  boost = 1;
 
-  constructor(private readonly config: GameConfig) {}
+  constructor(private readonly config: GameConfig) {
+    this.radius = config.rocket.radius;
+  }
 
   get aiming(): boolean { return this.aimLeft > 0; }
   get ready(): boolean { return this.charge >= this.config.rocket.need && !this.aiming && !this.flight; }
@@ -15,7 +20,7 @@ export class Launcher {
   get busy(): boolean { return this.ready || this.aiming || this.flight !== undefined; }
 
   add(tickets: number): void {
-    this.charge = Math.min(this.config.rocket.need, this.charge + tickets);
+    this.charge = Math.min(this.config.rocket.need, this.charge + tickets * this.boost);
   }
 
   begin(): void {

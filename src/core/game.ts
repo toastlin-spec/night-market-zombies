@@ -1,11 +1,13 @@
 import { Ally } from './ally';
-import { CONFIG, type GameConfig, type MonsterKind, type SpecialWeapon, type TargetKind, type WeaponKind } from '../config';
+import { CONFIG, type GameConfig, type MonsterKind, type PerkId, type SpecialWeapon, type TargetKind, type WeaponKind } from '../config';
 import type { Route } from '../config/station';
 import { createBoss, Gallery, Seer, TeaBoss, type AnyBoss } from './boss';
 import { inCircle, isMonster, pickTarget, within } from './geometry';
 import { Jackpot } from './jackpot';
+import { Combo } from './combo';
 import { Ledger } from './ledger';
 import { Mission } from './mission';
+import { Perks, type Offer } from './perks';
 import { createRng, type Rng } from './rng';
 import { Launcher } from './rocket';
 import { advance, between } from './route';
@@ -23,9 +25,15 @@ export interface Player {
   readonly ledger: Ledger;
   readonly launcher: Launcher;
   readonly mission: Mission;
+  readonly combo: Combo;
+  readonly perks: Perks;
   weapon: WeaponKind;
   /** 特殊武器剩餘秒數；普通槍為 0 */
   weaponLeft: number;
+  /** 拿到特殊武器時可以用幾秒 */
+  weaponSeconds: number;
+  /** 普通槍打中幾次了，漏電用 */
+  static: number;
   /** 還要幾格才能再射擊 */
   cooldown: number;
   /** 還有幾秒不能開槍（魔王或挑戰剛結束） */
@@ -63,6 +71,8 @@ export class Game {
   readonly train: Train | undefined;
   targets: Target[] = [];
   phase: 'playing' | 'over' = 'playing';
+  /** 等玩家選強化時，整條街停住 */
+  offer: Offer | undefined;
   time = 0;
 
   private readonly rng: Rng;
@@ -75,6 +85,11 @@ export class Game {
   private crateIn: number;
   private airdropIn: number;
   private overIn: number;
+  /** 點亮燈籠後排隊等著選強化的玩家 */
+  private picks: number[] = [];
+  private offerIn: number;
+  /** 隊友合計打倒幾隻，請客用 */
+  private helped = 0;
 
   constructor(opts: { seed: number; config?: GameConfig; playerCount?: number; allies?: number }) {
     this.config = opts.config ?? CONFIG;
@@ -85,13 +100,16 @@ export class Game {
     this.crateIn = this.rollCrateGap();
     this.airdropIn = this.config.airdrop.every;
     this.overIn = this.config.overDelay;
+    this.offerIn = this.config.perks.delay;
+    // 發牌另外用一組亂數，出怪的順序才不會跟著變
+    const deal = createRng(opts.seed ^ 0x5bd1e995);
     const people = opts.playerCount ?? 1;
     const seats = this.config.ally.seats.slice(0, opts.allies ?? 0);
     for (let index = 0; index < people + seats.length; index++) {
       const seat = seats[index - people];
       const player: Player = {
-        index, ally: seat && new Ally(this.config, seat, this.rng), aim: { u: 0, v: 100 }, ledger: new Ledger(), launcher: new Launcher(this.config), mission: new Mission(this.config, this.rng),
-        weapon: 'pistol', weaponLeft: 0, cooldown: 0, lock: 0, sinceShot: Infinity,
+        index, ally: seat && new Ally(this.config, seat, this.rng), aim: { u: 0, v: 100 }, ledger: new Ledger(), launcher: new Launcher(this.config), mission: new Mission(this.config, this.rng), combo: new Combo(this.config), perks: new Perks(this.config, deal),
+        weapon: 'pistol', weaponLeft: 0, weaponSeconds: this.config.special.seconds, static: 0, cooldown: 0, lock: 0, sinceShot: Infinity,
       };
       this.players.push(player);
       if (seat) continue;
@@ -109,13 +127,14 @@ export class Game {
 
   step(inputs: readonly PlayerInput[]): void {
     if (this.phase === 'over') return;
-    this.time += DT;
     for (const player of this.humans) {
       const input = inputs[player.index];
       if (!input) continue;
       player.aim = { u: input.u, v: input.v };
       if (input.coin) this.insertCoin(player);
     }
+    if (this.offer) return this.updateOffer(this.offer, inputs[this.offer.player]?.pick);
+    this.time += DT;
     // 魔王或挑戰進行時整條街停住
     if (this.boss.active) return this.updateBoss(inputs);
     if (this.jackpot.active) return this.updateJackpot(inputs);
@@ -124,6 +143,7 @@ export class Game {
     for (const player of this.players) {
       const input = player.ally ? player.ally.input(this, player) : inputs[player.index];
       player.mission.tick(DT);
+      player.combo.tick(DT);
       if (player.launcher.aiming) this.updateAim(player, input);
       else {
         this.updateWeapon(player);
@@ -132,7 +152,8 @@ export class Game {
       this.updateFlight(player);
     }
     this.updateBlasts();
-    this.startSpecials();
+    this.openOffer();
+    if (!this.offer) this.startSpecials();
     this.updateOver();
   }
 
@@ -190,7 +211,7 @@ export class Game {
 
   giveWeapon(player: Player, weapon: SpecialWeapon): void {
     player.weapon = weapon;
-    player.weaponLeft = this.config.special.seconds;
+    player.weaponLeft = player.weaponSeconds;
     player.cooldown = 0;
     player.ledger.add('ammo', weapon, this.config.special.ammo[weapon]);
     this.events.push({ type: 'weapon', player: player.index, weapon });
@@ -400,7 +421,43 @@ export class Game {
   }
 
   private lightLamp(player: Player): void {
-    if (this.jackpot.light()) this.events.push({ type: 'lamp', player: player.index, lamps: this.jackpot.lamps });
+    if (!this.jackpot.light()) return;
+    this.events.push({ type: 'lamp', player: player.index, lamps: this.jackpot.lamps });
+    if (player.perks.open.length > 0) this.picks.push(player.index);
+  }
+
+  /** 燈籠亮了一下子之後才發牌；導彈要先處理完。子彈和代幣都用完就不發，選了也用不到。 */
+  private openOffer(): void {
+    const index = this.picks[0];
+    if (index === undefined || this.humans.some((p) => p.launcher.busy)) return;
+    this.offerIn -= DT;
+    if (this.offerIn > 1e-9) return;
+    this.offerIn = this.config.perks.delay;
+    this.picks.shift();
+    const cards = this.humans.every((p) => p.ledger.ammo === 0 && p.ledger.coins === 0) ? [] : this.players[index]!.perks.draw();
+    if (cards.length === 0) return;
+    this.offer = { player: index, cards, age: 0 };
+    this.events.push({ type: 'offer', player: index, cards });
+  }
+
+  private updateOffer(offer: Offer, pick: number | undefined): void {
+    offer.age += DT;
+    const perk = pick === undefined ? undefined : offer.cards[pick];
+    if (!perk || offer.age < this.config.perks.guard) return;
+    this.offer = undefined;
+    this.givePerk(this.players[offer.player]!, perk);
+  }
+
+  /** 立刻生效的在這裡處理；其他強化用到時才查等級 */
+  givePerk(player: Player, perk: PerkId): void {
+    const { ammo, long, charge, blast } = this.config.perks;
+    const level = player.perks.add(perk);
+    if (perk === 'ammo') player.ledger.add('ammo', 'perk', ammo.bullets);
+    if (perk === 'long') player.weaponSeconds += long.seconds;
+    if (perk === 'charge') player.launcher.boost += charge.faster;
+    if (perk === 'blast') player.launcher.radius *= blast.wider;
+    if (perk === 'steady') player.combo.guard = 0;
+    this.events.push({ type: 'perk', player: player.index, perk, level });
   }
 
   /** 火箭環滿了就瞄準；其次是大獎挑戰，最後才是魔王。一次只進行一件。 */
@@ -411,7 +468,7 @@ export class Game {
       this.events.push({ type: 'aim', player: index });
     }
     if (this.fighting) this.boss.clock += DT;
-    if (this.humans.some((p) => p.launcher.busy)) return;
+    if (this.humans.some((p) => p.launcher.busy) || this.picks.length > 0) return;
     if (this.jackpot.ready) {
       if (this.jackpot.wait(DT)) this.events.push({ type: 'jackpot', stage: 'enter', tickets: 0 });
       return;
@@ -432,9 +489,8 @@ export class Game {
     const at = player.launcher.fly(DT);
     if (!at) return;
     this.events.push({ type: 'impact', player: player.index, ...at });
-    const { radius, damage } = this.config.rocket;
-    const caught = inCircle(this.targets, at.u, at.v, radius, this.config.camera);
-    for (const t of caught) this.damage(player, t, damage, true);
+    const caught = inCircle(this.targets, at.u, at.v, player.launcher.radius, this.config.camera);
+    for (const t of caught) this.damage(player, t, this.config.rocket.damage, true);
     if (caught.length >= this.config.jackpot.rocketKills) this.lightLamp(player);
   }
 
@@ -469,27 +525,62 @@ export class Game {
     // 先發出射擊事件，畫面才會先看到子彈、再看到擊中
     const bullets: { u: number; v: number; hit?: number }[] = [];
     this.events.push({ type: 'shot', player: player.index, weapon, bullets });
-    let shocked = false;
+    let [shocked, landed] = [false, false];
+    const land = () => {
+      if (!landed && !player.ally && player.combo.hit()) this.events.push({ type: 'combo', player: player.index, times: player.combo.times, count: player.combo.count });
+      landed = true;
+    };
     for (const offset of spec.bullets) {
       const u = input.u + offset;
       const target = pickTarget(this.targets, u, input.v, this.config.aimRadius, this.config.camera);
       bullets.push(target ? { u, v: input.v, hit: target.id } : { u, v: input.v });
-      if (weapon === 'firework') this.sparkle(player, { u, v: input.v }, target);
+      const caught = weapon === 'firework' ? this.sparkle(player, { u, v: input.v }, target) : [];
+      // 先記連擊再扣血，剛好升級的這一發就算新的倍數
+      if (target || caught.length > 0) land();
+      for (const t of caught) this.damage(player, t, this.config.firework.damage);
       if (!target) continue;
       const near = !isMonster(target.kind) ? [] : weapon === 'lightning' ? this.chainFrom(target) : weapon === 'ice' ? this.freeze(player, target) : [];
+      const behind = weapon === 'pistol' ? this.behind(player, target, { u, v: input.v }) : [];
       this.damage(player, target, spec.damage);
       for (const t of near) this.damage(player, t, weapon === 'ice' ? this.config.ice.damage : this.config.chain.damage);
+      for (const t of behind) this.damage(player, t, spec.damage);
+      if (weapon === 'pistol') this.leak(player, target);
       if (target.stay === undefined || shocked) continue;
       shocked = true;
       this.shock(player, target);
     }
+    if (landed || player.ally) return;
+    const { times } = player.combo;
+    const count = player.combo.miss();
+    if (count > 0 && times > 1) this.events.push({ type: 'combo', player: player.index, times: 1, count });
   }
 
-  /** 煙火砲：打到哪裡就在哪裡炸開，沒打中怪也一樣 */
-  private sparkle(player: Player, at: Aim, hit: Target | undefined): void {
-    const { radius, damage } = this.config.firework;
+  /** 竹籤穿透：同一個位置上，後面的幾隻 */
+  private behind(player: Player, target: Target, { u, v }: Aim): Target[] {
+    const out: Target[] = [];
+    for (let i = 0; i < player.perks.level('pierce') * this.config.perks.pierce.extra; i++) {
+      const next = pickTarget(this.targets.filter((t) => t !== target && !out.includes(t)), u, v, this.config.aimRadius, this.config.camera);
+      if (next) out.push(next);
+    }
+    return out;
+  }
+
+  /** 漏電延長線：普通槍打中幾次就電到附近的怪；旁邊沒有怪就先存著 */
+  private leak(player: Player, target: Target): void {
+    const { every, radius, count, damage } = this.config.perks.chain;
+    const need = every[player.perks.level('chain') - 1];
+    if (need === undefined || ++player.static < need) return;
+    const near = this.around(target, radius, count);
+    if (near.length === 0) return;
+    player.static = 0;
+    this.events.push({ type: 'chain', from: spot(target), to: near.map(spot) });
+    for (const t of near) this.damage(player, t, damage);
+  }
+
+  /** 煙火砲：打到哪裡就在哪裡炸開，沒打中怪也一樣；回傳被波及的 */
+  private sparkle(player: Player, at: Aim, hit: Target | undefined): Target[] {
     this.events.push({ type: 'firework', player: player.index, ...at });
-    for (const t of inCircle(this.targets, at.u, at.v, radius, this.config.camera)) if (t !== hit) this.damage(player, t, damage);
+    return inCircle(this.targets, at.u, at.v, this.config.firework.radius, this.config.camera).filter((t) => t !== hit);
   }
 
   /** 冰爆槍：打中的怪和附近幾隻一起結冰，回傳被波及的 */
@@ -540,8 +631,13 @@ export class Game {
       else this.giveWeapon(player, reward);
       return;
     }
-    const { tickets } = this.config.monsters[kind];
-    player.ledger.add('tickets', kind, tickets);
+    const worth = this.config.monsters[kind].tickets;
+    const extra = player.ally ? 0 : worth * (player.combo.times - 1);
+    const tip = byRocket ? this.config.perks.blast.tip * player.perks.level('blast') : 0;
+    const tickets = worth + extra + tip;
+    player.ledger.add('tickets', kind, worth);
+    if (extra) player.ledger.add('tickets', 'combo', extra);
+    if (tip) player.ledger.add('tickets', 'blast', tip);
     this.events.push({ type: 'kill', player: player.index, id, kind, tickets, x, y, dist });
     if (!player.ally || this.fighting) this.jackpot.grow();
     if (target.stay !== undefined) {
@@ -549,13 +645,26 @@ export class Game {
       this.lightLamp(this.humans[0]!);
     }
     this.goOff(player, target, kind, byRocket);
-    if (player.ally) return;
-    if (!byRocket) player.launcher.add(tickets);
+    if (player.ally) return this.treat();
+    // 充能看原本的張數，連擊不會讓導彈來得更快
+    if (!byRocket) player.launcher.add(worth);
     if (!player.mission.count(kind)) return;
     const bonus = player.mission.reward;
     player.ledger.add('tickets', 'mission', bonus);
     this.events.push({ type: 'mission', player: player.index, tickets: bonus });
     this.lightLamp(player);
+  }
+
+  /** 隊友請客：隊友打倒幾隻就請一次 */
+  private treat(): void {
+    const { every, tickets } = this.config.perks.share;
+    if (++this.helped % every !== 0) return;
+    for (const { index, perks, ledger } of this.humans) {
+      const gift = tickets[perks.level('share') - 1];
+      if (gift === undefined) continue;
+      ledger.add('tickets', 'share', gift);
+      this.events.push({ type: 'treat', player: index, tickets: gift });
+    }
   }
 
   /** 有些怪打倒後還會爆炸，或著火掉下來 */

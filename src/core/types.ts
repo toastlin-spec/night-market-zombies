@@ -1,4 +1,4 @@
-import type { MonsterKind, SpecialWeapon, TargetKind, WeaponKind } from '../config';
+import type { MonsterKind, PerkId, SpecialWeapon, TargetKind, WeaponKind } from '../config';
 
 export interface Target {
   readonly id: number;
@@ -51,6 +51,8 @@ export interface PlayerInput extends Aim {
   released?: boolean;
   /** 這一格點了幾下，打魔王用 */
   taps?: number;
+  /** 這一格選了第幾張強化，從 0 算起 */
+  pick?: number;
 }
 
 /** 山城的天燈齊放也用同一套時刻：arrive 是預告，open 是升空 */
@@ -89,6 +91,12 @@ export type GameEvent =
   | { type: 'bossHit'; player: number; hits: number; tickets: number; arm?: number }
   | { type: 'mission'; player: number; tickets: number }
   | { type: 'lamp'; player: number; lamps: number }
+  /** 倍數升級，或斷了（times 是 1）；count 是目前或剛斷掉的連擊數 */
+  | { type: 'combo'; player: number; times: number; count: number }
+  | { type: 'offer'; player: number; cards: readonly PerkId[] }
+  | { type: 'perk'; player: number; perk: PerkId; level: number }
+  /** 隊友請客 */
+  | { type: 'treat'; player: number; tickets: number }
   | { type: 'jackpot'; stage: 'enter' | 'shoot' | 'won' | 'gone'; tickets: number }
   | ({ type: 'pop'; player: number; index: number } & Aim)
   | { type: 'over' };

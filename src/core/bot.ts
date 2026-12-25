@@ -1,4 +1,4 @@
-import type { TargetKind } from '../config';
+import type { PerkId, TargetKind } from '../config';
 import { Gallery } from './boss';
 import type { Game, Player } from './game';
 import { centerOf, inCircle, isMonster, project, WAIST } from './geometry';
@@ -21,11 +21,13 @@ export class Bot {
   private readonly rng: Rng;
   private aim: Aim = MISS;
 
-  constructor(seed: number, private readonly accuracy: number) {
+  constructor(seed: number, private readonly accuracy: number, private readonly likes?: PerkId) {
     this.rng = createRng(seed);
   }
 
   input(game: Game, player: Player): PlayerInput {
+    const { offer } = game;
+    if (offer) return { ...this.aim, trigger: false, coin: false, ...(this.ready(offer.age) && { pick: this.pick(offer.cards) }) };
     const coin = player.ledger.ammo === 0;
     if (game.boss instanceof Gallery && game.boss.active) {
       if (player.cooldown <= 1) this.aim = this.rng() < this.accuracy * ARM_EASE ? game.boss.open[0] ?? MISS : MISS;
@@ -40,10 +42,20 @@ export class Bot {
     }
     if (player.launcher.aiming) {
       const released = player.launcher.aimLeft < game.config.rocket.aimSeconds - ROCKET_SECONDS;
-      return { ...(released ? this.crowd(game) : this.aim), trigger: true, coin, released };
+      return { ...(released ? this.crowd(game, player.launcher.radius) : this.aim), trigger: true, coin, released };
     }
     if (player.cooldown <= 1) this.aim = this.choose(game);
     return { ...this.aim, trigger: this.rng() < 0.85, coin };
+  }
+
+  private ready(age: number): boolean {
+    return age > 1;
+  }
+
+  /** 有偏好就選偏好的，否則隨便選一張 */
+  private pick(cards: readonly PerkId[]): number {
+    const at = this.likes ? cards.indexOf(this.likes) : -1;
+    return at >= 0 ? at : Math.floor(this.rng() * cards.length);
   }
 
   private balloon({ jackpot }: Game): Aim {
@@ -52,13 +64,13 @@ export class Bot {
   }
 
   /** 怪最密集的地方 */
-  private crowd(game: Game): Aim {
+  private crowd(game: Game, radius: number): Aim {
     let best: Aim | undefined;
     let most = 0;
     for (const t of game.targets) {
       if (!isMonster(t.kind)) continue;
       const { u, v } = project(t.x, t.dist, t.y + WAIST, game.config.camera);
-      const n = inCircle(game.targets, u, v, game.config.rocket.radius, game.config.camera).length;
+      const n = inCircle(game.targets, u, v, radius, game.config.camera).length;
       if (n > most) [best, most] = [{ u, v }, n];
     }
     return best ?? this.aim;

@@ -1,4 +1,4 @@
-import { CONFIG, type GameConfig, type WeaponKind } from '../config';
+import { CONFIG, type GameConfig, type PerkId, type WeaponKind } from '../config';
 import { Bot } from './bot';
 import { Game } from './game';
 
@@ -18,6 +18,9 @@ export interface Report {
   winRate: number;
   reached: number;
   jackpotTickets: number;
+  /** 每局選幾次強化、連擊倍數多賺幾張 */
+  picks: number;
+  comboTickets: number;
   /** 三個隊友平均每人的彩票 */
   allyTickets: number;
   /** 導彈每發、魔王每次的彩票 */
@@ -27,19 +30,19 @@ export interface Report {
   rate: Record<WeaponKind, number>;
 }
 
-export function simulate(accuracy: number, games: number, config?: GameConfig): Report {
+export function simulate(accuracy: number, games: number, config?: GameConfig, likes?: PerkId): Report {
   const times: number[] = [];
-  const sum = { tickets: 0, guns: 0, rockets: 0, bosses: 0, missions: 0, challenges: 0, wins: 0, reached: 0, jackpotTickets: 0, allyTickets: 0, rocketTickets: 0, bossTickets: 0 };
+  const sum = { tickets: 0, guns: 0, rockets: 0, bosses: 0, missions: 0, challenges: 0, wins: 0, reached: 0, jackpotTickets: 0, picks: 0, comboTickets: 0, allyTickets: 0, rocketTickets: 0, bossTickets: 0 };
   const guns = Object.keys(CONFIG.weapons) as WeaponKind[];
   const held = Object.fromEntries(guns.map((w) => [w, { time: 0, won: 0 }])) as Record<WeaponKind, { time: number; won: number }>;
   for (let seed = 1; seed <= games; seed++) {
     const game = new Game({ seed, allies: 3, ...(config && { config }) });
     const player = game.players[0]!;
-    const bot = new Bot(seed * 7919, accuracy);
+    const bot = new Bot(seed * 7919, accuracy, likes);
     const before = sum.challenges;
     while (game.phase === 'playing' && game.time < 600) {
       const gun = held[player.weapon];
-      const shooting = !game.boss.active && !game.jackpot.active && !player.launcher.aiming;
+      const shooting = !game.boss.active && !game.jackpot.active && !player.launcher.aiming && !game.offer;
       game.step([bot.input(game, player)]);
       if (shooting) gun.time += 1 / 60;
       let impact = false;
@@ -57,14 +60,16 @@ export function simulate(accuracy: number, games: number, config?: GameConfig): 
         } else if (e.type === 'boss' && e.stage === 'enter') sum.bosses++;
         else if (e.type === 'bossHit') sum.bossTickets += e.tickets;
         else if (e.type === 'mission') sum.missions++;
+        else if (e.type === 'perk') sum.picks++;
         else if (e.type === 'jackpot' && e.stage === 'enter') sum.challenges++;
         else if (e.type === 'jackpot' && e.stage === 'won') sum.wins++;
       }
     }
     times.push(game.time);
     sum.tickets += player.ledger.tickets;
-    const { balloon = 0, jackpot = 0 } = player.ledger.bySource('tickets');
+    const { balloon = 0, jackpot = 0, combo = 0 } = player.ledger.bySource('tickets');
     sum.jackpotTickets += balloon + jackpot;
+    sum.comboTickets += combo;
     if (sum.challenges > before) sum.reached++;
     const mates = game.players.filter((p) => p.ally);
     sum.allyTickets += mates.reduce((n, p) => n + p.ledger.tickets, 0) / mates.length;
@@ -83,6 +88,8 @@ export function simulate(accuracy: number, games: number, config?: GameConfig): 
     winRate: sum.wins / sum.challenges,
     reached: sum.reached / games,
     jackpotTickets: sum.jackpotTickets / games,
+    picks: sum.picks / games,
+    comboTickets: sum.comboTickets / games,
     allyTickets: sum.allyTickets / games,
     perRocket: sum.rocketTickets / sum.rockets,
     perBoss: sum.bossTickets / sum.bosses,

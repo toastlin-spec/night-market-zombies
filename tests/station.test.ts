@@ -5,12 +5,12 @@ import { Bot } from '../src/core/bot';
 import { Game } from '../src/core/game';
 import { centerOf, inCircle, isMonster, pickTarget, project, rectOf } from '../src/core/geometry';
 import type { PlayerInput, Target } from '../src/core/types';
-import { idle, of, p, run } from './helpers';
+import { idle, of, p, plain, run } from './helpers';
 
 const STATION = SCENES.station;
 /** 車站，但不會自己出怪，列車也不來 */
 const calm = (over: Partial<GameConfig> = {}): GameConfig => ({
-  ...STATION, spawn: { ...STATION.spawn, cap: 0 }, airdrop: { ...STATION.airdrop, every: Infinity }, train: undefined, prefillSeconds: 0, ...over,
+  ...STATION, spawn: { ...STATION.spawn, cap: 0 }, airdrop: { ...STATION.airdrop, every: Infinity }, train: undefined, prefillSeconds: 0, ...plain, ...over,
 });
 const at = (t: Target): PlayerInput => ({ ...centerOf(t, STATION.camera), trigger: true, coin: false });
 const quietGame = (over: Partial<GameConfig> = {}, seed = 1) => new Game({ seed, config: calm(over) });
