@@ -205,10 +205,14 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   #seats .face svg { width: 24px; } #seats small { display: none; } #seats b { font-size: 16px; min-width: 20px; }
   #hud:has(#special:not([hidden])) :is(#seats, #best) { visibility: hidden; }
 }
+/* 平板直式時任務欄和中間的魔王面板很近，數字變成兩位數也不能碰到 */
+@media (max-width: 900px) {
+  #mission p { font-size: 14px; } #mission-items { gap: 7px; } #mission-items span { font-size: 16px; min-width: 60px; } #mission-items svg { height: 34px; }
+}
+@media (min-width: 721px) and (max-width: 900px) and (min-height: 481px) { #special { width: 35vw; } }
 @media (max-width: 720px) {
   #best { top: calc(66px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); height: 38px; line-height: 32px; font-size: 14px; }
   #best b { font-size: 18px; }
-  #mission p { font-size: 14px; } #mission-items { gap: 8px; } #mission-items span { font-size: 17px; min-width: 62px; } #mission-items svg { height: 34px; }
   #special { top: calc(90px + env(safe-area-inset-top)); width: 84vw; } #hud:has(#special:not([hidden])) #best { visibility: hidden; }
   #special .meter { height: 28px; margin: 2px 0 0; } #special p { position: relative; margin: -26px 14px 0; font-size: 16px; line-height: 24px; }
   #jackpot { left: auto; right: calc(12px + env(safe-area-inset-right)); top: calc(112px + env(safe-area-inset-top)); transform: none; height: 36px; padding: 0 9px; gap: 5px; font-size: 14px; border-width: 2px; }
@@ -224,13 +228,14 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   #coin span { font-size: 23px; } #coin small { font-size: 15px; }
 }
 @media (max-width: 720px) {
-  #result .go { font-size: 24px; min-width: 170px; padding: 9px 22px; } #result .go.plain { font-size: 18px; min-width: 0; padding: 7px 18px; } #result #again { flex-basis: 80%; }
+  #result .go { font-size: 24px; min-width: 170px; padding: 9px 22px; } #result .go.plain { font-size: 18px; min-width: 0; padding: 7px 18px; }
 }
 @media (max-width: 720px) and (min-height: 481px) {
   /* 直式手機：牌改成一列一張，字才夠大 */
   #offer { gap: 14px; } #offer-cards { grid-template-columns: 1fr; gap: 12px; max-width: 420px; }
   #hud .perk { min-height: 0; grid-template: auto auto / 76px 1fr; justify-items: start; align-content: center; column-gap: 14px; row-gap: 2px; padding: 12px 16px; text-align: left; }
   .perk .icon { grid-row: span 2; } .perk .icon svg { width: 72px; height: 72px; } .perk strong { font-size: 23px; align-self: end; } .perk .text { font-size: 16px; align-self: start; } .perk .pips { position: absolute; right: 14px; top: 14px; margin: 0; }
+  #result #again { flex-basis: 80%; }
   .book header { top: -12px; } #menu .book { padding: 12px 12px 16px; border-width: 4px; border-radius: 20px; } .book h2 { font-size: 23px; } .book header p { font-size: 14px; text-align: right; } .book header b { font-size: 19px; } .book .back { width: 42px; height: 42px; font-size: 29px; }
   #shop .row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .item { padding: 6px 2px; border-width: 3px; } .item .icon, .item canvas { height: 68px; } .item .icon svg { height: 40px; } .item strong { font-size: 16px; } .item .state { font-size: 13px; }
   .spread { grid-template-columns: 1fr; gap: 10px; } #dex-page { grid-template-columns: 41% 1fr; align-items: center; gap: 12px; padding: 10px; min-height: 208px; } #dex-looks { height: 124px; gap: 2px; } #dex-name { font-size: 22px; } #dex-facts { font-size: 13px; } #dex-text { font-size: 15px; margin-top: 3px; min-height: 6em; }
@@ -250,7 +255,7 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 }
 @media (max-width: 720px) and (max-height: 620px) {
   #title p { margin: 12px 0 10px; } .cards { gap: 10px; } .card { padding: 5px 2px 6px; } .card .icon { height: 50px; } .doors { margin-top: 12px; } .doors button { padding: 3px 8px; } .doors strong { font-size: 17px; }
-  #result { padding: 12px 14px 18px; } #result h2 { font-size: 24px; } .score b { font-size: 58px; } #result ul { gap: 5px; margin: 8px 0 14px; } #result li { font-size: 19px; } #result li svg { height: 50px; }
+  #result { padding: 12px 14px 18px; } #result h2 { font-size: 24px; } .score b { font-size: 58px; } #result ul { gap: 5px; margin: 8px 0 14px; } #result li { font-size: 19px; } #result li svg { height: 50px; } #result:has(li:nth-child(6)) { padding: 8px 12px 14px; } #result ul:has(li:nth-child(6)) { margin: 6px 0 10px; } #result li:nth-child(n):has(~ li:nth-child(6)) svg, #result li:nth-child(n+6) svg { height: 42px; } #result .actions { gap: 10px; }
 }
 @media (max-height: 480px) {
   #combo { left: calc(50% - 166px); width: 128px; bottom: 57px; } #combo-times { font-size: 32px; } #combo > span { font-size: 15px; padding-bottom: 3px; }
@@ -270,7 +275,7 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   #coin { width: 96px; height: 96px; } #coin span { font-size: 21px; } #coin small { font-size: 14px; }
   #title h1 { font-size: 56px; } #title p { margin: 18px 0 10px; font-size: 16px; } #title p br { display: none; } #title .keys { margin-top: 12px; }
   .cards { gap: 10px; } .card { padding: 6px 4px 7px; border-width: 4px; border-radius: 16px; } .card .icon { height: 66px; } .card strong { font-size: 20px; } .card small { font-size: 14px; } .card .record { font-size: 14px; }
-  .go { font-size: 24px; padding: 8px 28px; }
+  .go { font-size: 24px; padding: 8px 28px; } #result-best, #result-extra { display: inline-block; margin: 0 7px; font-size: 15px; } #result .go { min-width: 0; padding: 8px 40px; } #result .go.plain { padding: 7px 16px; }
   #menu { padding: 8px; } #menu #result:has(li:nth-child(6)) { width: min(640px, 100%); } #result { padding: 8px 20px 16px; } #result h2 { font-size: 24px; } .score { font-size: 20px; } .score b { font-size: 42px; } #result ul { margin: 6px 0 12px; } #result li { font-size: 19px; padding: 6px 2px 4px; } #result li svg { height: 40px; }
   #result:has(li:nth-child(6)) { padding: 8px 12px 14px; } #result ul:has(li:nth-child(6)) { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; } #result ul:has(li:nth-child(6)) small { font-size: 12px; white-space: nowrap; } #result ul:has(li:nth-child(8):last-child) { grid-template-columns: repeat(8, minmax(0, 1fr)); }
 }

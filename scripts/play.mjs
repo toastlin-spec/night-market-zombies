@@ -29,12 +29,13 @@ async function open(options, saved = {}) {
   return page;
 }
 /** 目前最值得打的目標在畫面上的位置 */
-const target = (page) => page.evaluate(() => {
+const target = (page, walkers = false) => page.evaluate((only) => {
   const { game, scene } = window.app;
   const l = scene.layout;
   const { eye, tilt } = game.config.camera;
   let best, score = -Infinity;
   for (const t of game.targets) {
+    if (only && !t.walk) continue;
     const s = 1 / t.dist;
     const p = { x: (l.cx + t.x * s * l.k) / scene.density, y: (l.cy + ((eye - t.y - t.h / 2) * s - tilt) * l.k) / scene.density };
     if (p.x < 5 || p.x > innerWidth - 5 || p.y < 5 || p.y > innerHeight - 90) continue;
@@ -42,7 +43,7 @@ const target = (page) => page.evaluate(() => {
     if (v > score) [best, score] = [p, v];
   }
   return best;
-});
+}, walkers);
 const state = (page) => page.evaluate(() => {
   const { game, mode, scene } = window.app;
   const p = game.players[0];
@@ -393,21 +394,25 @@ async function station(name, options) {
   const after = await page.evaluate(() => ({ seer: window.app.game.targets.some((t) => t.kind === 'seer'), tickets: window.app.game.players[0].ledger.tickets, lamps: window.app.game.jackpot.lamps, from: window.app.game.players[0].ledger.bySource('tickets') }));
   check(`${name}：打倒算命仙，水晶球電到旁邊的殭屍，亮一盞燈`, !after.seer && after.lamps === before.lamps + 1 && shocks > 0, `電 ${shocks} 次，彩票 ${before.tickets} 到 ${after.tickets}`);
 
-  // 冰爆槍：打中的那一圈會結冰，2.5 秒後化掉
-  await page.evaluate(() => { const g = window.app.game; g.giveWeapon(g.players[0], 'ice'); });
-  const froze = await (async () => {
-    for (let i = 0; i < 60; i++) {
-      const p = await aim((await page.evaluate(() => window.app.game.targets.find((t) => t.walk && t.dist < 1.9)?.kind)) ?? 'office');
-      if (p) { await page.mouse.move(p.x, Math.min(p.y, page.viewportSize().height - 100)); await page.mouse.down(); await wait(30); await page.mouse.up(); }
-      const n = await page.evaluate(() => window.app.game.targets.filter((t) => t.frozen).length);
-      if (n) return n;
-      await wait(60);
-    }
-    return 0;
-  })();
-  const blocks = await page.evaluate(() => [...window.app.scene.actors.values()].filter((a) => a.ice).length);
+  // 冰爆槍：打中的那一圈會結冰，2.5 秒後化掉。亮燈後會停下來選牌，等選完再給槍
+  await until(() => !window.app.game.offer && window.app.game.players[0].perks.taken.size > 0 && !window.app.game.players[0].launcher.busy);
+  await page.evaluate(() => { const g = window.app.game; g.players[0].launcher.charge = 0; g.giveWeapon(g.players[0], 'ice'); });
+  let froze = 0;
+  // 先在街道中央按下；怪可能剛好在投幣鈕底下
+  await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2);
+  await page.mouse.down();
+  for (let i = 0; i < 90 && !froze; i++) {
+    // 空投會換掉手上的槍，所以只打走路的
+    const p = await target(page, true);
+    if (p) await page.mouse.move(p.x, p.y);
+    await wait(30);
+    froze = await page.evaluate(() => window.app.game.targets.filter((t) => t.frozen).length);
+  }
+  await page.mouse.up();
+  await wait(60);
+  const { blocks, at } = await page.evaluate(() => ({ blocks: [...window.app.scene.actors.values()].filter((a) => a.ice).length, at: window.app.game.time }));
   check(`${name}：冰爆槍把一圈怪凍住`, froze > 0 && blocks > 0, `${froze} 隻、${blocks} 塊冰`);
-  await wait(2900);
+  await page.waitForFunction((t) => window.app.game.time > t + 2.8, at, { timeout: 20000, polling: 30 });
   const thawed = await page.evaluate(() => ({ frozen: window.app.game.targets.filter((t) => t.frozen).length, ice: [...window.app.scene.actors.values()].filter((a) => a.ice).length }));
   check(`${name}：冰會化掉`, thawed.frozen === 0 && thawed.ice === 0, JSON.stringify(thawed));
 
@@ -444,7 +449,7 @@ async function hill(name, options) {
   check(`${name}：天燈齊放`, sky.got === sky.want && sky.train === '', `${sky.got.split(',').length} 盞`);
 
   // 煙火砲：對著人多的地方打，一發傷到好幾隻
-  await page.evaluate(() => { const g = window.app.game; g.giveWeapon(g.players[0], 'firework'); window.most = 0; const { sparkle } = g; g.sparkle = function (player, at, hit) { const hp = new Map(this.targets.map((t) => [t, t.hp])); sparkle.call(this, player, at, hit); window.most = Math.max(window.most, [...hp].filter(([t, n]) => t.hp < n).length + (hit ? 1 : 0)); }; });
+  await page.evaluate(() => { const g = window.app.game; g.giveWeapon(g.players[0], 'firework'); window.most = 0; const { sparkle } = g; g.sparkle = function (player, at, hit) { const caught = sparkle.call(this, player, at, hit); window.most = Math.max(window.most, caught.length + (hit ? 1 : 0)); return caught; }; });
   // 在街道中央按下；怪可能剛好在投幣鈕底下
   await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2);
   await page.mouse.down();

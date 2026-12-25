@@ -7,6 +7,15 @@
 - **地下車站**：從斜上方看月台，列車進站開門就放出一批怪，還有炸彈頭、小黃司機、橄欖球員和會放電的算命仙
 - **山城燈會**：殭屍從長石階走下來，天燈怪打下來會燒到底下的怪，箱子坐著礦車經過，還有鞭炮人、高蹺人、舞獅，和要追著射的花燈龍
 
+每一局都不太一樣，打完還有東西可以收集：
+
+- **連擊**：連續打中 5 次彩票 2 倍，15 次 3 倍；打空就歸零
+- **三選一強化**：每點亮一盞燈籠，從三張牌選一張，共 8 種，只在這局有效
+- **彩票兌獎所**：用累積的彩票換砲台、準星和隊友服裝，只換外觀，不會變強
+- **殭屍圖鑑**：21 種怪和魔王，打倒過就解鎖
+
+彩票、外觀、圖鑑和最佳紀錄都存在瀏覽器裡，換裝置或清除瀏覽資料就會重新開始。
+
 設計在 `docs/`，所有數值在 `src/config/index.ts`。
 
 ```bash
@@ -22,11 +31,12 @@ npm run build      # 打包到 dist/
 ```bash
 npx vite build --mode test --outDir testbuild && npx vite preview --outDir testbuild --port 4179
 node scripts/play.mjs http://localhost:4179/ shots
-# 只跑其中一組：最後加上 play、special、harbor、station 或 hill
+# 只跑其中一組：最後加上 cards、book、pages、play、special、harbor、station 或 hill
 ```
 
-- `src/core/`：規則，不認得畫面，可單獨測試（`route.ts` 路線、`train.ts` 列車、`rocket.ts` 導彈、`boss.ts` 魔王、`mission.ts` 任務、`jackpot.ts` 大獎、`ally.ts` 隊友）
-- `src/config/`：所有數值；一個場景就是一份設定（`SCENES`），規則不判斷現在是哪個場景；車站和山城的路線、背景共用 `station.ts`、`hill.ts` 的尺寸
-- `src/view/`：角色圖（`sprites.ts`）、街道（`street.ts`）、漁港（`harbor.ts`）、車站（`station.ts`、`train.ts`）、山城（`hill.ts`、`dragon.ts`）、魔王、特效、計分板、音效
+- `src/core/`：規則，不認得畫面，可單獨測試（`route.ts` 路線、`train.ts` 列車、`rocket.ts` 導彈、`boss.ts` 魔王、`mission.ts` 任務、`jackpot.ts` 大獎、`ally.ts` 隊友、`combo.ts` 連擊、`perks.ts` 三選一強化）
+- `src/config/`：所有數值；一個場景就是一份設定（`SCENES`），規則不判斷現在是哪個場景；兌獎所的商品在 `shop.ts`，圖鑑的介紹在 `dex.ts`；車站和山城的路線、背景共用 `station.ts`、`hill.ts` 的尺寸
+- `src/profile.ts`：錢包、外觀和圖鑑的存檔
+- `src/view/`：角色圖（`sprites.ts`）、街道（`street.ts`）、漁港（`harbor.ts`）、車站（`station.ts`、`train.ts`）、山城（`hill.ts`、`dragon.ts`）、砲台外觀和隊友服裝（`skins.ts`）、強化的牌（`cards.ts`）、兌獎所和圖鑑（`book.ts`）、魔王、特效、計分板、音效
 - `public/art/`：角色圖，用 Nano Banana 繪製。清單和提示詞在 `scripts/art/characters.json`，換圖的步驟在 `scripts/art.py` 開頭
 - `src/input/`：滑鼠、觸控
