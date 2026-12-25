@@ -68,11 +68,12 @@ export interface Spot {
 
 export type GameEvent =
   | ({ type: 'spawn'; id: number; kind: TargetKind } & Spot)
-  | { type: 'shot'; player: number; weapon: WeaponKind; bullets: { u: number; v: number; hit?: number }[] }
+  | { type: 'shot'; player: number; weapon: WeaponKind; bullets: { u: number; v: number; hit?: number }[]; evolved?: true }
   | { type: 'empty'; player: number }
-  | { type: 'hit'; player: number; id: number; damage: number }
+  /** weak：打中弱點 */
+  | { type: 'hit'; player: number; id: number; damage: number; weak?: true }
   | { type: 'chain'; from: Spot; to: Spot[] }
-  | { type: 'freeze'; player: number; at: Spot; ids: number[] }
+  | { type: 'freeze'; player: number; at: Spot; ids: number[]; evolved?: true }
   | { type: 'shock'; player: number; id: number; to: (Spot & { id: number })[] }
   | { type: 'train'; stage: TrainStage }
   /** rocket：被導彈，或導彈引爆的爆炸打倒 */
@@ -80,9 +81,10 @@ export type GameEvent =
   /** small：天燈和鞭炮的爆炸比瓦斯桶小，值是半徑 */
   | ({ type: 'explode'; small?: number } & Spot)
   | ({ type: 'fall'; seconds: number; ground: number } & Spot)
-  | ({ type: 'firework'; player: number } & Aim)
+  | ({ type: 'firework'; player: number; evolved?: true } & Aim)
   | ({ type: 'open'; player: number; id: number; kind: 'crate' | 'airdrop'; reward: CrateReward; ammo: number } & Spot)
-  | { type: 'weapon'; player: number; weapon: WeaponKind }
+  /** evolved：特別版；now 是這一次才進化的 */
+  | { type: 'weapon'; player: number; weapon: WeaponKind; evolved?: true; now?: true }
   | { type: 'coin'; player: number }
   | { type: 'escape'; id: number }
   | { type: 'aim'; player: number }

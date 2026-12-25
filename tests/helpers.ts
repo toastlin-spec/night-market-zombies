@@ -4,8 +4,8 @@ import { rectOf } from '../src/core/geometry';
 import type { GameEvent, PlayerInput, Target } from '../src/core/types';
 
 export const SKY = { u: 0, v: -400 };
-/** 不自己出怪，也沒有連擊和強化；要測這兩樣的測試自己打開 */
-export const plain = { combo: { steps: [] }, perks: { ...CONFIG.perks, cards: [] } } satisfies Partial<GameConfig>;
+/** 沒有連擊和強化，打中弱點也不加傷；要測這三樣的測試自己打開 */
+export const plain = { weak: { times: 1, slack: 0 }, combo: { steps: [] }, perks: { ...CONFIG.perks, cards: [] } } satisfies Partial<GameConfig>;
 export const quiet = (over: Partial<GameConfig> = {}): GameConfig => ({
   ...CONFIG,
   spawn: { ...CONFIG.spawn, cap: 0 },

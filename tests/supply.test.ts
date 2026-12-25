@@ -43,7 +43,8 @@ describe('補給', () => {
       const g = new Game({ seed, config: SCENES[scene] });
       let next = 0;
       while (g.phase === 'playing' && g.time < 1800) {
-        let input: PlayerInput = { ...SKY, trigger: false, coin: p(g).ledger.ammo === 0 };
+        // 跳出強化時選第一張，不然遊戲會一直等
+        let input: PlayerInput = { ...SKY, trigger: false, coin: p(g).ledger.ammo === 0, pick: 0 };
         if (g.time >= next) {
           const aims = g.targets.filter((t) => isSupply(t.kind)).map((t) => ({ t, r: rectOf(t, camera) }))
             .map(({ t, r }) => ({ t, u: (r.left + r.right) / 2, v: (r.top + r.bottom) / 2 }))

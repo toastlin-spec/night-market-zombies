@@ -124,9 +124,9 @@ describe('閃電槍', () => {
     const box = g.spawn('crate', { x: -60, dist: 1.7 });
     const far = g.spawn('fat', { x: -420, dist: 1.6 });
     g.step([at(main)]);
-    expect(main.hp).toBe(14);
-    expect(near.map((t) => t.hp)).toEqual([15, 15, 15, 15, 16]);
-    expect([box.hp, far.hp]).toEqual([2, 16]);
+    expect(main.hp).toBe(16);
+    expect(near.map((t) => t.hp)).toEqual([17, 17, 17, 17, 18]);
+    expect([box.hp, far.hp]).toEqual([2, 18]);
     expect(of(g.drainEvents(), 'chain')[0]!.to).toHaveLength(4);
   });
 
@@ -136,7 +136,7 @@ describe('閃電槍', () => {
     const t = g.spawn('fat', { x: 160, dist: 1.6 });
     g.step([at(box)]);
     run(g, 1, fire);
-    expect(t.hp).toBe(16);
+    expect(t.hp).toBe(18);
   });
 
   it('每秒 3 次；換拿別的武器會重設 8 秒', () => {
@@ -163,11 +163,11 @@ describe('換武器的那一發', () => {
 });
 
 describe('大胃王', () => {
-  it('血量 16，打倒給 8 張', () => {
+  it('血量 18，打倒給 8 張', () => {
     const g = new Game({ seed: 1, config: quiet() });
     const t = g.spawn('fat', { x: 0, dist: 2 });
-    const ev = run(g, 3.4, () => (g.targets.includes(t) ? at(t) : idle));
-    expect(of(ev, 'hit')).toHaveLength(16);
+    const ev = run(g, 3.8, () => (g.targets.includes(t) ? at(t) : idle));
+    expect(of(ev, 'hit')).toHaveLength(18);
     expect(p(g).ledger.tickets).toBe(8);
   });
 });

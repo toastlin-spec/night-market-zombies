@@ -1,4 +1,4 @@
-import { CONFIG, type GameConfig, type MonsterKind, type TargetKind } from '../config';
+import { CONFIG, type GameConfig, type MonsterKind, type TargetKind, type WeakSpot } from '../config';
 import type { Aim, Spot, Target } from './types';
 
 export const isMonster = (kind: TargetKind): kind is MonsterKind => kind !== 'crate' && kind !== 'airdrop';
@@ -28,6 +28,19 @@ export function rectOf(t: Box, camera?: Camera): { left: number; right: number; 
 export function centerOf(t: Box, camera?: Camera): Aim {
   const r = rectOf(t, camera);
   return { u: (r.left + r.right) / 2, v: (r.top + r.bottom) / 2 };
+}
+
+/** 沿路線走的怪，臉朝前進的方向；圖都畫成朝右。從正面走來的一律朝右 */
+export function facesLeft({ walk, x, dist }: Pick<Target, 'walk' | 'x' | 'dist'>): boolean {
+  const to = walk?.path[walk.leg];
+  return !!to && to.x / to.dist < x / dist;
+}
+
+/** 弱點在準星平面上的位置和半徑 */
+export function weakAt(t: Target, { x, y, r, leap }: WeakSpot, width: number, leaping = false, camera?: Camera): Aim & { r: number } {
+  const { u, v, s } = project(t.x + x * t.w * (facesLeft(t) ? -1 : 1), t.dist, t.y + (leaping ? leap ?? y : y) * t.h, camera);
+  // 河豚變大時弱點也跟著變大
+  return { u, v, r: r * s * (t.w / width) };
 }
 
 /** 準星位置上最靠近玩家的目標。 */

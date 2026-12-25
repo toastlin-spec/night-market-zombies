@@ -13,6 +13,8 @@ const BALLOON_EASE = [1.3, 1, 0.6];
 /** 打章魚燒和花燈龍時，每一槍都得先看到、再移過去；跑得快的怪也比較難打中 */
 const ARM_EASE = 0.45;
 const FAST_EASE = 0.75;
+/** 打得中大怪時，又對準弱點的機率：準度再乘上這個倍數 */
+const WEAK_EASE = 0.6;
 const FAST = new Set<TargetKind>(['crab', 'dog', 'taxi']);
 const MISS: Aim = { u: 0, v: -400 };
 
@@ -76,7 +78,8 @@ export class Bot {
     return best ?? this.aim;
   }
 
-  private choose({ targets, config }: Game): Aim {
+  private choose(game: Game): Aim {
+    const { targets, config } = game;
     if (this.rng() >= this.accuracy) return MISS;
     let best: Target | undefined;
     let score = -Infinity;
@@ -86,6 +89,7 @@ export class Bot {
       if (s > score) [best, score] = [t, s];
     }
     if (!best || (FAST.has(best.kind) && this.rng() >= FAST_EASE)) return MISS;
-    return centerOf(best, config.camera);
+    const weak = game.weakOf(best);
+    return weak && this.rng() < this.accuracy * WEAK_EASE ? weak : centerOf(best, config.camera);
   }
 }

@@ -91,7 +91,7 @@ describe('河豚殭屍', () => {
       run(g, 0.05, () => at(t));
       if (t.hp < hp) sizes.push(t.w);
     }
-    expect(sizes).toHaveLength(8);
+    expect(sizes).toHaveLength(spec.hp);
     for (let i = 1; i < sizes.length; i++) expect(sizes[i]).toBeGreaterThan(sizes[i - 1]!);
     expect(t.w).toBeLessThanOrEqual(spec.w * spec.grow![1]);
     expect(t.w).toBeGreaterThan(spec.w);

@@ -2,7 +2,7 @@ import { Ally } from './ally';
 import { CONFIG, type GameConfig, type MonsterKind, type PerkId, type SpecialWeapon, type TargetKind, type WeaponKind } from '../config';
 import type { Route } from '../config/station';
 import { createBoss, Gallery, Seer, TeaBoss, type AnyBoss } from './boss';
-import { inCircle, isMonster, pickTarget, within } from './geometry';
+import { inCircle, isMonster, pickTarget, weakAt, within } from './geometry';
 import { Jackpot } from './jackpot';
 import { Combo } from './combo';
 import { Ledger } from './ledger';
@@ -28,6 +28,8 @@ export interface Player {
   readonly combo: Combo;
   readonly perks: Perks;
   weapon: WeaponKind;
+  /** 這一局每種強力武器拿過幾次，拿到第二次就進化 */
+  readonly guns: Map<SpecialWeapon, number>;
   /** 特殊武器剩餘秒數；普通槍為 0 */
   weaponLeft: number;
   /** 拿到特殊武器時可以用幾秒 */
@@ -117,7 +119,7 @@ export class Game {
       const seat = seats[index - people];
       const player: Player = {
         index, ally: seat && new Ally(this.config, seat, stream(10 + index)), aim: { u: 0, v: 100 }, ledger: new Ledger(), launcher: new Launcher(this.config), mission: new Mission(this.config, stream(20 + index)), combo: new Combo(this.config), perks: new Perks(this.config, deal),
-        weapon: seat ? 'pistol' : this.config.only ?? 'pistol', weaponLeft: 0, weaponSeconds: this.config.special.seconds, static: 0, cooldown: 0, lock: 0, sinceShot: Infinity,
+        weapon: seat ? 'pistol' : this.config.only ?? 'pistol', guns: new Map(!seat && this.config.only ? [[this.config.only, 1]] : []), weaponLeft: 0, weaponSeconds: this.config.special.seconds, static: 0, cooldown: 0, lock: 0, sinceShot: Infinity,
       };
       this.players.push(player);
       if (seat) continue;
@@ -220,11 +222,34 @@ export class Game {
   }
 
   giveWeapon(player: Player, weapon: SpecialWeapon): void {
+    const times = (player.guns.get(weapon) ?? 0) + 1;
+    player.guns.set(weapon, times);
     player.weapon = weapon;
     player.weaponLeft = this.config.only ? 0 : player.weaponSeconds;
     player.cooldown = 0;
     player.ledger.add('ammo', weapon, this.config.special.ammo[weapon]);
-    this.events.push({ type: 'weapon', player: player.index, weapon });
+    this.events.push({ type: 'weapon', player: player.index, weapon, ...this.mark(player), ...(times === this.config.evolve.at && { now: true as const }) });
+  }
+
+  /** 手上的強力武器是不是特別版 */
+  evolved({ weapon, guns }: Player): boolean {
+    return weapon !== 'pistol' && (guns.get(weapon) ?? 0) >= this.config.evolve.at;
+  }
+
+  private mark(player: Player): { evolved?: true } {
+    return this.evolved(player) ? { evolved: true } : {};
+  }
+
+  /** 弱點在準星平面上的位置；沒有弱點就是 undefined */
+  weakOf(t: Target): (Aim & { r: number }) | undefined {
+    if (!isMonster(t.kind)) return undefined;
+    const { weak, w } = this.config.monsters[t.kind];
+    return weak && weakAt(t, weak, w, this.leaping(t), this.config.camera);
+  }
+
+  private hitsWeak(t: Target, u: number, v: number): boolean {
+    const at = this.weakOf(t);
+    return !!at && Math.hypot(at.u - u, at.v - v) <= at.r + this.config.weak.slack;
   }
 
   rollCrate(): CrateReward {
@@ -522,7 +547,10 @@ export class Game {
     if (!input?.trigger || player.cooldown > 0 || player.lock > 1e-9) return;
     // 這一發可能打開箱子換了武器，剩下的子彈仍算原本的武器
     const { weapon } = player;
-    const spec = this.config.weapons[weapon];
+    const mark = this.mark(player);
+    const { evolve } = this.config;
+    const spec = weapon !== 'pistol' && mark.evolved ? evolve.weapons[weapon] : this.config.weapons[weapon];
+    const { chain, ice, firework } = mark.evolved ? evolve : this.config;
     player.cooldown = Math.round(TICKS_PER_SECOND / spec.rate);
     if (!player.ally) {
       if (!player.ledger.spend('ammo', 'shot', 1)) {
@@ -535,7 +563,7 @@ export class Game {
     player.sinceShot = 0;
     // 先發出射擊事件，畫面才會先看到子彈、再看到擊中
     const bullets: { u: number; v: number; hit?: number }[] = [];
-    this.events.push({ type: 'shot', player: player.index, weapon, bullets });
+    this.events.push({ type: 'shot', player: player.index, weapon, bullets, ...mark });
     let [shocked, landed] = [false, false];
     const land = () => {
       if (!landed && !player.ally && player.combo.hit()) this.events.push({ type: 'combo', player: player.index, times: player.combo.times, count: player.combo.count });
@@ -545,15 +573,16 @@ export class Game {
       const u = input.u + offset;
       const target = pickTarget(this.targets, u, input.v, this.config.aimRadius, this.config.camera);
       bullets.push(target ? { u, v: input.v, hit: target.id } : { u, v: input.v });
-      const caught = weapon === 'firework' ? this.sparkle(player, { u, v: input.v }, target) : [];
+      const caught = weapon === 'firework' ? this.sparkle(player, { u, v: input.v }, target, firework.radius, mark) : [];
       // 先記連擊再扣血，剛好升級的這一發就算新的倍數
       if (target || caught.length > 0) land();
-      for (const t of caught) this.damage(player, t, this.config.firework.damage);
+      for (const t of caught) this.damage(player, t, firework.damage);
       if (!target) continue;
-      const near = !isMonster(target.kind) ? [] : weapon === 'lightning' ? this.chainFrom(target) : weapon === 'ice' ? this.freeze(player, target) : [];
+      const near = !isMonster(target.kind) ? [] : weapon === 'lightning' ? this.chainFrom(target, chain) : weapon === 'ice' ? this.freeze(player, target, ice, mark) : [];
       const behind = weapon === 'pistol' ? this.behind(player, target, { u, v: input.v }) : [];
-      this.damage(player, target, spec.damage);
-      for (const t of near) this.damage(player, t, weapon === 'ice' ? this.config.ice.damage : this.config.chain.damage);
+      const weak = !player.ally && this.hitsWeak(target, u, input.v);
+      this.damage(player, target, spec.damage * (weak ? this.config.weak.times : 1), false, weak);
+      for (const t of near) this.damage(player, t, weapon === 'ice' ? ice.damage : chain.damage);
       for (const t of behind) this.damage(player, t, spec.damage);
       if (weapon === 'pistol') this.leak(player, target);
       if (target.stay === undefined || shocked) continue;
@@ -589,18 +618,17 @@ export class Game {
   }
 
   /** 煙火砲：打到哪裡就在哪裡炸開，沒打中怪也一樣；回傳被波及的 */
-  private sparkle(player: Player, at: Aim, hit: Target | undefined): Target[] {
-    this.events.push({ type: 'firework', player: player.index, ...at });
-    return inCircle(this.targets, at.u, at.v, this.config.firework.radius, this.config.camera).filter((t) => t !== hit);
+  private sparkle(player: Player, at: Aim, hit: Target | undefined, radius: number, mark: { evolved?: true }): Target[] {
+    this.events.push({ type: 'firework', player: player.index, ...at, ...mark });
+    return inCircle(this.targets, at.u, at.v, radius, this.config.camera).filter((t) => t !== hit);
   }
 
   /** 冰爆槍：打中的怪和附近幾隻一起結冰，回傳被波及的 */
-  private freeze(player: Player, target: Target): Target[] {
-    const { radius, count, seconds } = this.config.ice;
+  private freeze(player: Player, target: Target, { radius, count, seconds }: GameConfig['ice'], mark: { evolved?: true }): Target[] {
     const near = this.around(target, radius, count);
     const caught = [target, ...near].filter((t) => t.stay === undefined);
     for (const t of caught) t.frozen = seconds;
-    this.events.push({ type: 'freeze', player: player.index, at: spot(target), ids: caught.map((t) => t.id) });
+    this.events.push({ type: 'freeze', player: player.index, at: spot(target), ids: caught.map((t) => t.id), ...mark });
     return near;
   }
 
@@ -618,19 +646,18 @@ export class Game {
     return within(this.targets, target, radius, this.config.street).filter((t) => t !== target).slice(0, count);
   }
 
-  private chainFrom(target: Target): Target[] {
-    const { radius, count } = this.config.chain;
+  private chainFrom(target: Target, { radius, count }: GameConfig['chain']): Target[] {
     const near = this.around(target, radius, count);
     if (near.length) this.events.push({ type: 'chain', from: spot(target), to: near.map(spot) });
     return near;
   }
 
-  private damage(player: Player, target: Target, amount: number, byRocket = false): void {
+  private damage(player: Player, target: Target, amount: number, byRocket = false, weak = false): void {
     // 隊友引爆的炸彈也不能搶走算命仙
     if (player.ally && target.stay !== undefined) return;
     target.hp -= amount;
     if (!player.ally) target.claimed = this.time;
-    this.events.push({ type: 'hit', player: player.index, id: target.id, damage: amount });
+    this.events.push({ type: 'hit', player: player.index, id: target.id, damage: amount, ...(weak && { weak: true as const }) });
     if (target.hp > 0) return this.swell(target);
     this.remove(target);
     const { id, kind, x, y, dist } = target;

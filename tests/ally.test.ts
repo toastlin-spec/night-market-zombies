@@ -86,7 +86,7 @@ describe('隊友', () => {
     expect(inCircle(g.targets, aim.u, aim.v, CONFIG.rocket.radius)).toHaveLength(3);
     run(g, 4, () => at(crowd[1]!));
     expect(p(g).launcher.aiming).toBe(true);
-    expect(crowd.map((t) => t.hp)).toEqual([16, 16, 16]);
+    expect(crowd.map((t) => t.hp)).toEqual([18, 18, 18]);
   });
 
   it('不幫你充導彈、不算你的任務，也不打魔王', () => {

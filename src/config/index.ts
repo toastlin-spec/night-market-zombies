@@ -19,6 +19,8 @@ interface Body {
   w: number;
   h: number;
 }
+/** 弱點：x 是離身體中線多遠（身寬的倍數，臉朝的那一邊是正的），y 是離腳底多高（身高的倍數），r 是半徑。leap 是舞獅撲出去時的高度 */
+export interface WeakSpot { x: number; y: number; r: number; leap?: number }
 export interface MonsterSpec extends Body {
   tickets: number;
   /** 走完全程的秒數 */
@@ -39,6 +41,7 @@ export interface MonsterSpec extends Body {
   crackle?: boolean;
   /** 打倒後著火掉到地上，燒到底下的怪 */
   drops?: boolean;
+  weak?: WeakSpot;
 }
 export interface WeaponSpec {
   /** 每秒射擊次數；每次扣 1 發子彈 */
@@ -79,22 +82,22 @@ export const CONFIG = {
   monsters: {
     office: { hp: 2, tickets: 1, cross: 13, w: 130, h: 268 },
     rider: { hp: 1, tickets: 1, cross: 7, w: 140, h: 266 },
-    gas: { hp: 8, tickets: 4, cross: 13, w: 150, h: 282, burst: true },
-    fat: { hp: 16, tickets: 8, cross: 16, w: 200, h: 300 },
+    gas: { hp: 9, tickets: 4, cross: 13, w: 150, h: 282, burst: true, weak: { x: 0.02, y: 0.92, r: 27 } },
+    fat: { hp: 18, tickets: 8, cross: 16, w: 200, h: 300, weak: { x: -0.05, y: 0.92, r: 34 } },
     crab: { hp: 2, tickets: 2, cross: Infinity, sidle: 280, w: 190, h: 140 },
-    puffer: { hp: 8, tickets: 4, cross: 13, w: 190, h: 220, grow: [0.6, 1.25], burst: true },
+    puffer: { hp: 9, tickets: 4, cross: 13, w: 190, h: 220, grow: [0.6, 1.25], burst: true, weak: { x: 0, y: 0.22, r: 30 } },
     lady: { hp: 1, tickets: 1, cross: Infinity, pace: 165, group: 3, w: 130, h: 262 },
     dog: { hp: 1, tickets: 1, cross: Infinity, pace: 330, group: 4, w: 170, h: 120 },
-    bomb: { hp: 8, tickets: 4, cross: Infinity, pace: 135, w: 170, h: 290, burst: true },
-    taxi: { hp: 8, tickets: 4, cross: Infinity, pace: 280, w: 280, h: 260 },
-    rugby: { hp: 10, tickets: 5, cross: Infinity, pace: 95, charge: 3.5, w: 200, h: 310 },
+    bomb: { hp: 9, tickets: 4, cross: Infinity, pace: 135, w: 170, h: 290, burst: true, weak: { x: 0.04, y: 0.95, r: 27 } },
+    taxi: { hp: 9, tickets: 4, cross: Infinity, pace: 280, w: 280, h: 260, weak: { x: 0.06, y: 0.82, r: 34 } },
+    rugby: { hp: 12, tickets: 5, cross: Infinity, pace: 95, charge: 3.5, w: 200, h: 310, weak: { x: 0.13, y: 0.7, r: 30 } },
     seer: { hp: 24, tickets: 12, cross: Infinity, w: 220, h: 400 },
     tourist: { hp: 2, tickets: 1, cross: Infinity, pace: 150, w: 130, h: 264 },
     lantern: { hp: 4, tickets: 2, cross: Infinity, pace: 125, w: 140, h: 190, drops: true },
-    miner: { hp: 6, tickets: 3, cross: Infinity, pace: 115, w: 150, h: 268 },
-    cracker: { hp: 8, tickets: 4, cross: Infinity, pace: 140, w: 140, h: 282, crackle: true },
-    stilt: { hp: 8, tickets: 4, cross: Infinity, pace: 165, w: 130, h: 325 },
-    lion: { hp: 12, tickets: 6, cross: Infinity, pace: 150, pounce: [0.7, 0.6], w: 260, h: 230 },
+    miner: { hp: 7, tickets: 3, cross: Infinity, pace: 115, w: 150, h: 268, weak: { x: 0.2, y: 0.95, r: 24 } },
+    cracker: { hp: 9, tickets: 4, cross: Infinity, pace: 140, w: 140, h: 282, crackle: true, weak: { x: 0, y: 0.92, r: 27 } },
+    stilt: { hp: 9, tickets: 4, cross: Infinity, pace: 165, w: 130, h: 325, weak: { x: 0.02, y: 0.28, r: 30 } },
+    lion: { hp: 14, tickets: 6, cross: Infinity, pace: 150, pounce: [0.7, 0.6], w: 260, h: 230, weak: { x: 0.21, y: 0.71, r: 32, leap: 0.95 } },
   } as Record<MonsterKind, MonsterSpec>,
 
   /** 箱子和空投的 every 是開槍秒數（每一槍的冷卻時間加總）。停火不會有補給，才不能靠等補給一直玩 */
@@ -116,6 +119,22 @@ export const CONFIG = {
     seconds: 8, ammo: { gatling: 15, shotgun: 10, lightning: 10, ice: 10, firework: 10 } as Record<SpecialWeapon, number>,
     guns: ['gatling', 'shotgun', 'lightning'] as SpecialWeapon[],
   },
+  /** 大怪的弱點：打中時傷害變 times 倍；slack 是準星平面上的容許誤差。隊友、導彈和爆炸不算 */
+  weak: { times: 2, slack: 6 },
+  /** 武器進化：同一局第 at 次拿到同一種強力武器，之後拿到的都是特別版 */
+  evolve: {
+    at: 2,
+    weapons: {
+      gatling: { rate: 6, bullets: [-68, -34, 0, 34, 68], damage: 1 },
+      shotgun: { rate: 3, bullets: [-90, -60, -30, -10, 0, 10, 30, 60, 90], damage: 1 },
+      lightning: { rate: 3, bullets: [0], damage: 3 },
+      ice: { rate: 3, bullets: [0], damage: 3 },
+      firework: { rate: 3, bullets: [0], damage: 3 },
+    } as Record<SpecialWeapon, WeaponSpec>,
+    chain: { radius: 460, count: 7, damage: 1 },
+    ice: { radius: 340, count: 8, damage: 1, seconds: 3.5 },
+    firework: { radius: 78, damage: 1 },
+  },
   /** 閃電槍打中怪之後，再電到附近幾隻 */
   chain: { radius: 380, count: 4, damage: 1 },
   /** 冰爆槍打中怪之後，附近幾隻一起扣血、結冰 */
@@ -131,7 +150,7 @@ export const CONFIG = {
   drop: { damage: 2, speed: 900, radius: 195 },
 
   /** 狂熱導彈：need 是充滿所需彩票，guard 是剛切換時放開不算的秒數，radius 是準星平面上的圈（畫面高 720 時的像素） */
-  rocket: { need: 50, aimSeconds: 5, guard: 0.5, flight: 0.9, radius: 80, damage: 16 },
+  rocket: { need: 50, aimSeconds: 5, guard: 0.5, flight: 0.9, radius: 80, damage: 18 },
 
   /** 魔王。every 是射擊秒數，停火超過 idleAfter 秒就不累積。tapSeconds 和之後的只給珍奶魔王用，holdRate 是按住不放時每秒算幾下 */
   boss: {
