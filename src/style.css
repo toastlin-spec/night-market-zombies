@@ -85,7 +85,32 @@ body {
 
 #hint { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); width: max-content; max-width: 88vw; text-align: center; font-size: clamp(20px, 3.4vw, 32px); text-shadow: 0 0 6px var(--ink), 0 3px 0 var(--ink), 2px 0 0 var(--ink), -2px 0 0 var(--ink); }
 
-#menu { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: linear-gradient(#160a2c55, #160a2ccc); overflow: auto; }
+/* 連擊：放在子彈欄上方，手指和投幣鈕都不會擋到 */
+#combo { position: absolute; left: calc(50% - 214px); bottom: calc(76px + env(safe-area-inset-bottom)); width: 168px; display: grid; grid-template-columns: auto 1fr; align-items: end; column-gap: 8px; line-height: 1; text-shadow: 0 0 5px var(--ink), 0 2px 0 var(--ink), 2px 0 0 var(--ink), -2px 0 0 var(--ink); }
+#combo-times { font-size: 44px; color: var(--cream); }
+#combo[data-times="2"] #combo-times { color: var(--yellow); } #combo[data-times="3"] #combo-times { color: #ff8f5a; }
+#combo > span { display: grid; gap: 3px; font-size: 19px; white-space: nowrap; padding-bottom: 4px; font-variant-numeric: tabular-nums; }
+#combo-guard { display: inline-grid; place-items: center; width: 24px; height: 24px; font-style: normal; font-size: 14px; color: var(--ink); background: #9dff8a; border-radius: 50%; text-shadow: none; }
+#combo .meter { grid-column: span 2; height: 9px; margin-top: 4px; background: var(--ink); border: 2px solid var(--cream); border-radius: 6px; overflow: hidden; }
+#combo .meter i { display: block; height: 100%; background: linear-gradient(90deg, #ffd93b, #ff8f5a); transform-origin: left; transform: scaleX(0); }
+
+#offer { position: absolute; inset: 0; pointer-events: auto; display: grid; align-content: center; justify-items: center; gap: 18px; padding: 16px; background: #160a2cb8; cursor: default; animation: fade .2s; }
+#offer-title { font-size: clamp(24px, 4vw, 38px); color: var(--yellow); text-shadow: 0 3px 0 var(--ink); }
+#offer .keys { font-size: 15px; }
+#offer-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; width: min(780px, 100%); }
+#hud .perk { position: relative; display: grid; justify-items: center; align-content: start; gap: 6px; min-height: 250px; padding: 18px 12px 16px; color: var(--cream); background: #2a1850; border: 5px solid var(--tone); border-radius: 20px; box-shadow: 0 7px 0 #0d0620; line-height: 1.35; animation: deal .4s backwards cubic-bezier(.2, 1.4, .5, 1); }
+.perk:nth-child(2) { animation-delay: .08s; } .perk:nth-child(3) { animation-delay: .16s; }
+.perk .icon svg { display: block; width: 92px; height: 92px; }
+.perk strong { font-size: 25px; color: var(--tone); }
+.perk .text { font-size: 17px; } .perk .text span { display: inline-block; }
+.perk kbd { position: absolute; left: 10px; top: 8px; font: inherit; font-size: 16px; color: #cdbdf0; }
+.perk .pips { display: flex; gap: 5px; margin-top: 2px; } .perk .pips i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--tone); } .perk .pips .on { background: var(--tone); }
+.perk:hover { filter: brightness(1.2); }
+@media (hover: none) { .perk kbd { display: none; } }
+@keyframes deal { from { transform: translateY(60px) scale(.8); opacity: 0; } }
+@keyframes fade { from { opacity: 0; } }
+
+#menu { position: fixed; inset: 0; display: grid; place-items: safe center; padding: 16px; background: linear-gradient(#160a2c55, #160a2ccc); overflow: auto; }
 #menu section { text-align: center; width: min(560px, 100%); }
 #menu #title { width: min(920px, 100%); }
 #title h1 { display: flex; justify-content: center; gap: clamp(6px, 1.6vw, 12px); font-size: clamp(56px, 15vw, 104px); line-height: 1.18; }
@@ -113,16 +138,58 @@ body {
 .go { font: inherit; font-size: 30px; min-width: 220px; padding: 12px 34px; color: var(--ink); background: var(--yellow); border: 6px solid var(--ink); border-radius: 18px; box-shadow: 0 7px 0 #c98a00; cursor: pointer; }
 .go:hover { background: #ffe573; }
 .go:active { transform: translateY(5px); box-shadow: 0 2px 0 #c98a00; }
-.actions { display: flex; justify-content: center; align-items: center; gap: 12px; }
+.actions { flex-wrap: wrap; display: flex; justify-content: center; align-items: center; gap: 12px; }
 .go.plain { font-size: 20px; min-width: 0; padding: 9px 20px; color: var(--cream); background: #2a1850; border-color: var(--cream); box-shadow: none; }
 .go.plain:hover { background: #3d2670; }
 .go:disabled { filter: grayscale(.7); cursor: progress; }
 button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 
+/* 選單下方的兩個入口 */
+.doors { display: flex; justify-content: center; gap: 14px; margin-top: 20px; }
+.doors button { font: inherit; display: flex; align-items: center; gap: 12px; padding: 9px 20px; color: var(--cream); background: #2a1850; border: 4px solid #7fe3ff; border-radius: 16px; cursor: pointer; white-space: nowrap; }
+.doors strong { font-size: 21px; } .doors span { font-size: 17px; color: var(--yellow); font-variant-numeric: tabular-nums; }
+#open-dex { border-color: #c79bff; }
+.doors .ready { box-shadow: 0 0 0 4px #ffd93b88; border-color: var(--yellow); }
+.doors button:hover { background: #3d2670; }
+
+/* 兌獎所和圖鑑 */
+#menu .book { width: min(980px, 100%); padding: 16px 20px 20px; background: var(--ink); border: 5px solid var(--cream); border-radius: 24px; }
+.book header { position: sticky; top: -16px; z-index: 1; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin-bottom: 8px; background: var(--ink); }
+.book h2 { font-size: 30px; }
+.book header p { justify-self: end; font-size: 18px; } .book header :is(b, span) { white-space: nowrap; } .book header b { color: var(--yellow); font-size: 26px; font-variant-numeric: tabular-nums; }
+.book .back { justify-self: start; width: 48px; height: 48px; font: inherit; font-size: 34px; line-height: 1; padding: 0 4px 6px 0; color: var(--cream); background: #2a1850; border: 3px solid var(--cream); border-radius: 14px; cursor: pointer; }
+.book .note { margin-top: 14px; font-size: 14px; color: #cdbdf0; }
+#shop h3 { margin: 10px 0 6px; text-align: left; font-size: 18px; color: #cdbdf0; }
+#shop .row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.item { font: inherit; display: grid; grid-template-rows: 1fr auto auto; justify-items: center; padding: 8px 6px; color: var(--cream); background: #2a1850; border: 4px solid #4a3f63; border-radius: 16px; cursor: pointer; line-height: 1.3; }
+.item .icon { display: flex; align-items: center; justify-content: center; height: 92px; gap: 2px; }
+.item canvas { display: block; height: 92px; } .item .icon svg { display: block; height: 58px; max-width: 33%; }
+.item strong { font-size: 18px; } .item .state { font-size: 15px; color: var(--yellow); font-variant-numeric: tabular-nums; }
+.item.mine { border-color: #7fe3ff; } .item.mine .state { color: #7fe3ff; }
+.item.worn { border-color: #9dff8a; background: #1d3a34; cursor: default; } .item.worn .state { color: #9dff8a; }
+.item.asking { border-color: var(--yellow); background: #5a3a10; }
+.item.short .icon { opacity: .55; } .item.short .state { color: #cdbdf0; }
+.item:hover:not(.worn) { filter: brightness(1.18); }
+
+.spread { display: grid; grid-template-columns: 340px 1fr; gap: 16px; text-align: left; }
+#dex-page { display: grid; align-content: center; gap: 14px; padding: 16px; background: #2a1850; border-radius: 18px; }
+#dex-looks { display: flex; justify-content: center; align-items: end; gap: 6px; height: 170px; }
+#dex-looks svg { height: 100%; min-width: 0; flex: 0 1 auto; max-width: 100%; }
+#dex-name { font-size: 28px; color: var(--yellow); } #dex-facts { font-size: 15px; color: #7fe3ff; } #dex-text { margin-top: 6px; font-size: 18px; line-height: 1.5; min-height: 4.5em; }
+#dex-list { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; align-content: center; }
+.cell { height: 104px; padding: 6px 2px; background: #2a1850; border: 3px solid #4a3f63; border-radius: 14px; cursor: pointer; }
+.cell svg { display: block; width: 100%; height: 100%; }
+.cell[aria-pressed="true"] { border-color: var(--yellow); background: #3d2670; }
+.locked svg image { filter: brightness(0) opacity(.6); }
+.cell.locked { background: #3a2f55; } #dex-page.locked #dex-looks { background: #4a3f63; border-radius: 14px; }
+
 #paused h2 { font-size: 44px; margin-bottom: 22px; }
 #result { background: var(--ink); border: 5px solid var(--cream); border-radius: 24px; padding: 24px 20px 30px; }
 #result h2 { font-size: 30px; }
 #result.record h2 { color: var(--yellow); }
+#paused-perks { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: -6px 0 22px; } #paused-perks li { display: flex; align-items: center; gap: 6px; padding: 5px 12px 5px 7px; font-size: 16px; background: var(--ink); border-radius: 12px; } #paused-perks svg { width: 30px; }
+#result-extra { font-size: 16px; color: #7fe3ff; font-variant-numeric: tabular-nums; }
+#result .fresh { position: relative; box-shadow: 0 0 0 3px #ff3d6e; } #result .fresh::after { content: '新'; position: absolute; right: -4px; top: -8px; width: 26px; height: 26px; font-size: 15px; line-height: 26px; color: #fff; background: #ff3d6e; border-radius: 50%; }
 .score { font-size: 24px; }
 .score b { font-size: 88px; line-height: 1.1; color: var(--yellow); font-variant-numeric: tabular-nums; }
 #result ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 14px 0 24px; }
@@ -150,24 +217,50 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   /* 打魔王和射氣球不用投幣，收起來才不會蓋住右下角的目標 */
   #hud:has(#special:not([hidden])) #coin { visibility: hidden; }
   #panel { gap: 76px; bottom: calc(14px + env(safe-area-inset-bottom)); }
+  #combo { left: calc(50% - 154px); width: 116px; bottom: calc(72px + env(safe-area-inset-bottom)); column-gap: 5px; } #combo-times { font-size: 32px; } #combo > span { font-size: 15px; padding-bottom: 3px; } #combo-guard { width: 19px; height: 19px; font-size: 12px; }
   #panel .plate { width: 116px; height: 50px; font-size: 26px; padding: 0 11px; gap: 7px; }
   #ammo svg { height: 26px; } #tickets svg { height: 20px; }
   #coin { width: 104px; height: 104px; right: calc(14px + env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom)); }
   #coin span { font-size: 23px; } #coin small { font-size: 15px; }
 }
 @media (max-width: 720px) {
-  #result .go { font-size: 24px; min-width: 170px; padding: 9px 22px; } #result .go.plain { font-size: 18px; min-width: 0; padding: 7px 14px; }
+  #result .go { font-size: 24px; min-width: 170px; padding: 9px 22px; } #result .go.plain { font-size: 18px; min-width: 0; padding: 7px 18px; } #result #again { flex-basis: 80%; }
+}
+@media (max-width: 720px) and (min-height: 481px) {
+  /* 直式手機：牌改成一列一張，字才夠大 */
+  #offer { gap: 14px; } #offer-cards { grid-template-columns: 1fr; gap: 12px; max-width: 420px; }
+  #hud .perk { min-height: 0; grid-template: auto auto / 76px 1fr; justify-items: start; align-content: center; column-gap: 14px; row-gap: 2px; padding: 12px 16px; text-align: left; }
+  .perk .icon { grid-row: span 2; } .perk .icon svg { width: 72px; height: 72px; } .perk strong { font-size: 23px; align-self: end; } .perk .text { font-size: 16px; align-self: start; } .perk .pips { position: absolute; right: 14px; top: 14px; margin: 0; }
+  .book header { top: -12px; } #menu .book { padding: 12px 12px 16px; border-width: 4px; border-radius: 20px; } .book h2 { font-size: 23px; } .book header p { font-size: 14px; text-align: right; } .book header b { font-size: 19px; } .book .back { width: 42px; height: 42px; font-size: 29px; }
+  #shop .row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .item { padding: 6px 2px; border-width: 3px; } .item .icon, .item canvas { height: 68px; } .item .icon svg { height: 40px; } .item strong { font-size: 16px; } .item .state { font-size: 13px; }
+  .spread { grid-template-columns: 1fr; gap: 10px; } #dex-page { grid-template-columns: 41% 1fr; align-items: center; gap: 12px; padding: 10px; min-height: 208px; } #dex-looks { height: 124px; gap: 2px; } #dex-name { font-size: 22px; } #dex-facts { font-size: 13px; } #dex-text { font-size: 15px; margin-top: 3px; min-height: 6em; }
+  #dex-list { gap: 6px; } .cell { height: 70px; padding: 4px 1px; border-width: 2px; border-radius: 10px; }
 }
 @media (max-width: 560px) {
+  .doors { gap: 10px; margin-top: 18px; } .doors button { flex: 1; flex-direction: column; gap: 0; padding: 6px 8px; } .doors strong { font-size: 18px; } .doors span { font-size: 15px; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; } .card { padding: 8px 2px 10px; border-width: 4px; border-radius: 16px; } .card .icon { height: 92px; } .card strong { font-size: 23px; } .card small { font-size: 13px; } .card .record { font-size: 14px; }
   #result li small { font-size: 12px; white-space: nowrap; }
   .card.new::after { top: -16px; right: -6px; width: 34px; height: 34px; font-size: 19px; line-height: 28px; }
 }
+@media (min-width: 721px) and (max-width: 900px) and (min-height: 481px) {
+  .spread { grid-template-columns: 1fr; } #dex-page { grid-template-columns: 300px 1fr; align-items: center; }
+}
+@media (max-width: 560px) and (max-height: 720px) {
+  #title h1 { font-size: 50px; } #title p { margin: 16px 0 12px; font-size: 18px; } .card .icon { height: 62px; } .doors { margin-top: 14px; }
+}
 @media (max-width: 720px) and (max-height: 620px) {
-  #title h1 { font-size: 50px; } #title p { margin: 16px 0 14px; font-size: 18px; } .card .icon { height: 60px; }
+  #title p { margin: 12px 0 10px; } .cards { gap: 10px; } .card { padding: 5px 2px 6px; } .card .icon { height: 50px; } .doors { margin-top: 12px; } .doors button { padding: 3px 8px; } .doors strong { font-size: 17px; }
   #result { padding: 12px 14px 18px; } #result h2 { font-size: 24px; } .score b { font-size: 58px; } #result ul { gap: 5px; margin: 8px 0 14px; } #result li { font-size: 19px; } #result li svg { height: 50px; }
 }
 @media (max-height: 480px) {
+  #combo { left: calc(50% - 166px); width: 128px; bottom: 57px; } #combo-times { font-size: 32px; } #combo > span { font-size: 15px; padding-bottom: 3px; }
+  #offer { gap: 8px; padding: 8px; } #offer-title { font-size: 22px; } #offer .keys { display: none; } #offer-cards { gap: 10px; width: min(700px, 100%); } #hud .perk { min-height: 0; padding: 10px 10px 12px; gap: 3px; border-width: 4px; border-radius: 16px; }
+  .perk .icon svg { width: 64px; height: 64px; } .perk strong { font-size: 21px; } .perk .text { font-size: 15px; }
+  .doors { margin-top: 12px; } .doors button { padding: 4px 16px; border-width: 3px; border-radius: 12px; } .doors strong { font-size: 17px; } .doors span { font-size: 15px; }
+  #menu .book { padding: 8px 14px 10px; border-width: 4px; border-radius: 18px; } .book header { top: -8px; margin-bottom: 6px; } .book h2 { font-size: 22px; } .book .back { width: 38px; height: 38px; font-size: 27px; padding-bottom: 4px; }
+  #shop .row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; } .item { border-width: 3px; } .item .icon, .item canvas { height: 70px; } .item .icon svg { height: 44px; } .item strong { font-size: 16px; } .item .state { font-size: 14px; }
+  .spread { grid-template-columns: 270px 1fr; gap: 10px; } #dex-page { grid-template-columns: 1fr; padding: 10px; gap: 6px; min-height: 0; } #dex-looks { height: 92px; } #dex-name { font-size: 21px; } #dex-facts { font-size: 13px; } #dex-text { font-size: 14px; margin-top: 2px; min-height: 4.5em; }
+  #dex-list { gap: 6px; } .cell { height: 84px; padding: 3px 1px; border-width: 2px; border-radius: 10px; }
   #hint { top: 24%; }
   #mission { padding: 3px 10px 4px; } #mission p { font-size: 13px; } #mission-items span { font-size: 16px; min-width: 58px; } #mission-items svg { height: 28px; }
   #special { top: calc(6px + env(safe-area-inset-top)); width: 34vw; } #hud:has(#special:not([hidden])) #best { visibility: hidden; } #special .meter { height: 16px; margin: 2px 0 0; } #special p { margin: 0; font-size: 15px; line-height: 1.4; } #special-title { font-size: 24px; }
@@ -187,4 +280,4 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   #seats li:nth-child(1) { right: calc(50% + 246px); } #seats li:nth-child(2) { right: calc(50% + 172px); } #seats li:nth-child(3) { left: calc(50% + 172px); }
 }
 @media (max-height: 480px) and (max-width: 744px) { #seats { top: calc(74px + env(safe-area-inset-top)); flex-direction: column; } }
-@media (prefers-reduced-motion: reduce) { #lamps i.lit { animation: none; } #coin.call, #tickets.bump b, #special-title, #mission.done { animation: none; } #coin.call { box-shadow: 0 0 0 8px var(--yellow); } }
+@media (prefers-reduced-motion: reduce) { .perk, #offer { animation: none; } #lamps i.lit { animation: none; } #coin.call, #tickets.bump b, #special-title, #mission.done { animation: none; } #coin.call { box-shadow: 0 0 0 8px var(--yellow); } }

@@ -1,19 +1,22 @@
-import { CONFIG, SCENES, type BossKind, type MonsterKind, type SceneId } from '../config';
+import { CONFIG, SCENES, type BossKind, type MonsterKind, type PerkId, type SceneId } from '../config';
+import { DEX, PLACES } from '../config/dex';
 import type { Game } from '../core/game';
 import type { MissionItem } from '../core/mission';
+import type { Offer } from '../core/perks';
+import { cardsHtml, perkIcon, perkName, perkText } from './cards';
 import { allyIcon, bossIcon, characterIcon, CRATES } from './sprites';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const NAMES: Record<MonsterKind | 'crate', string> = { office: '上班族', rider: '外送員', gas: '瓦斯桶', fat: '大胃王', crab: '螃蟹', puffer: '河豚', lady: '女乘客', dog: '流浪狗', bomb: '炸彈頭', taxi: '小黃司機', rugby: '橄欖球員', seer: '算命仙', tourist: '遊客', lantern: '天燈怪', miner: '礦工', cracker: '鞭炮人', stilt: '高蹺人', lion: '舞獅', crate: '箱子' };
 const BOSSES: Record<BossKind, { name: string; ready: string; unit: string }> = {
   tea: { name: '珍奶魔王', ready: '狂點畫面！', unit: '下' },
   octopus: { name: '章魚燒魔王', ready: '射亮的章魚燒！', unit: '顆' },
   seer: { name: '算命仙', ready: '', unit: '下' },
   dragon: { name: '花燈龍', ready: '射亮的燈籠！', unit: '節' },
 };
-const PLACES: Record<SceneId, string> = { street: '夜市大街', harbor: '漁港碼頭', station: '地下車站', hill: '山城燈會' };
 export type Tally = Record<MonsterKind | 'crate', number>;
+/** 連擊到幾發才顯示，免得一直閃 */
+const COMBO_FROM = 3;
 
 /** 計分板：只在數字改變時更新網頁元件。 */
 export class Hud {
@@ -21,10 +24,17 @@ export class Hud {
   private items: MissionItem[] = [];
   /** 剛點亮燈籠時，提示要顯示到遊戲的第幾秒 */
   private lampUntil = 0;
+  private perkUntil = 0;
+  private perkNote = '';
+  private offer: Offer | undefined;
 
   constructor() {
     for (const [id, { boss }] of Object.entries(SCENES)) $(`go-${id}`).querySelector('.icon')!.innerHTML = bossIcon(boss.kind);
-    document.querySelectorAll('#seats .face').forEach((el, i) => { el.innerHTML = allyIcon(i); });
+  }
+
+  /** 隊友換裝 */
+  dress(outfit: string): void {
+    document.querySelectorAll('#seats .face').forEach((el, i) => { el.innerHTML = allyIcon(i, outfit); });
   }
 
   /** holding：手指或滑鼠是否按著，瞄準導彈的提示會不同 */
@@ -39,12 +49,50 @@ export class Hud {
     if (this.changed('call', String(low && coins > 0))) $('coin').classList.toggle('call', low && coins > 0);
     if (this.changed('coin-off', String(coins === 0))) $<HTMLButtonElement>('coin').disabled = coins === 0;
     const aim = holding ? '移到怪最多的地方，放開就發射！' : '按住瞄準，放開就發射！';
-    const busy = game.boss.active || game.jackpot.active;
+    const busy = game.boss.active || game.jackpot.active || !!game.offer;
     this.jackpot(game);
-    this.text('hint', busy ? '' : player.launcher.aiming ? aim : this.lamp(game) || this.seer(game) || this.sky(game) || this.hint(ammo, coins, hasFired));
+    this.text('hint', busy ? '' : player.launcher.aiming ? aim : this.lamp(game) || this.perk(game) || this.seer(game) || this.sky(game) || this.hint(ammo, coins, hasFired));
     this.mission(player.mission.items, player.mission.complete);
     this.text('mission-reward', `獎 ${player.mission.reward} 張`);
     this.special(game);
+    this.combo(game);
+    this.cards(game);
+  }
+
+  private combo({ players, config, boss, jackpot }: Game): void {
+    const { count, times, next, guard } = players[0]!.combo;
+    const show = count >= COMBO_FROM && !boss.active && !jackpot.active;
+    if (this.changed('combo-on', String(show))) $('combo').hidden = !show;
+    if (!show) return;
+    if (this.text('combo-times', `×${times}`)) $('combo').dataset.times = String(times);
+    this.text('combo-count', `${count} 連擊`);
+    if (this.changed('combo-guard', String(guard === 0))) $('combo-guard').hidden = guard !== 0;
+    const from = Math.max(0, ...config.combo.steps.filter((n) => n <= count));
+    if (this.changed('combo-bar', String(count))) $('combo-bar').style.transform = `scaleX(${next ? (count - from) / (next - from) : 1})`;
+  }
+
+  /** 三選一；牌只在換一組時重畫，才不會打斷按鈕 */
+  private cards({ offer, players }: Game): void {
+    if (offer === this.offer) return;
+    this.offer = offer;
+    $('offer').hidden = !offer;
+    if (offer) $('offer-cards').innerHTML = cardsHtml(offer.cards, (id) => players[offer.player]!.perks.level(id));
+  }
+
+  /** 剛選好時，用一行字說明效果 */
+  private perk({ time }: Game): string {
+    return time < this.perkUntil ? this.perkNote : '';
+  }
+
+  chose(id: PerkId, level: number, time: number): void {
+    this.perkNote = `${perkName(id)}：${perkText(id, level)}`;
+    this.perkUntil = time + 2.2;
+    this.lampUntil = 0;
+  }
+
+  /** 暫停時列出這局選過的強化 */
+  paused({ players }: Game): void {
+    $('paused-perks').innerHTML = [...players[0]!.perks.taken].map(([id, level]) => `<li>${perkIcon(id)}<span>${perkName(id)}${level > 1 ? ` ×${level}` : ''}</span></li>`).join('');
   }
 
   private mission(items: MissionItem[], complete: boolean): void {
@@ -91,6 +139,7 @@ export class Hud {
 
   reset(): void {
     this.lampUntil = 0;
+    this.perkUntil = 0;
   }
 
   /** 魔王和射氣球共用的進度面板 */
@@ -117,15 +166,17 @@ export class Hud {
     }
   }
 
-  result(place: SceneId, tickets: number, best: number, record: boolean, tally: Tally): void {
+  /** extra：錢包和連擊那一行；fresh：這一局第一次打倒的怪 */
+  result(place: SceneId, tickets: number, best: number, record: boolean, tally: Tally, extra: string, fresh: ReadonlySet<string>): void {
     $('result').classList.toggle('record', record);
     $('result-title').textContent = record ? '新紀錄！' : '收攤結算';
     $('result-tickets').textContent = String(tickets);
     $('result-best').textContent = record ? `這是你在${PLACES[place]}最好的一局` : `${PLACES[place]}最佳紀錄 ${best} 張`;
+    $('result-extra').textContent = extra;
     const { spawn, boss } = SCENES[place];
     // 算命仙走在街上，算在打倒的怪裡
     $('result-list').innerHTML = ([...Object.keys(spawn.weights), ...(boss.kind === 'seer' ? ['seer'] : []), 'crate'] as (MonsterKind | 'crate')[])
-      .map((kind) => `<li>${characterIcon(kind === 'crate' ? CRATES[place] : kind)}${tally[kind]}<small>${kind === 'crate' && place === 'hill' ? '礦車' : NAMES[kind]}</small></li>`).join('');
+      .map((kind) => `<li${fresh.has(kind) ? ' class="fresh"' : ''}>${characterIcon(kind === 'crate' ? CRATES[place] : kind)}${tally[kind]}<small>${kind === 'crate' && place === 'hill' ? '礦車' : kind === 'crate' ? '箱子' : DEX[kind].name}</small></li>`).join('');
   }
 
   private hint(ammo: number, coins: number, hasFired: boolean): string {

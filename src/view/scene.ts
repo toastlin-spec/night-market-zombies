@@ -12,6 +12,7 @@ import { OctopusView } from './octopus';
 import { drawBar, drawBlastZone, drawBolt, drawGauge, drawReticle, type Point } from './effects';
 import { layoutFor, toAim, toScreen, type Layout } from './layout';
 import { characterKey, CRATES, framesOf, isProp, skinIndex, type ArtKind } from './sprites';
+import { baseArt, turretArt } from './skins';
 import { ART, BOSS_ART, label, SEAT_COLORS, type Art } from './textures';
 import { TrainView } from './train';
 
@@ -111,6 +112,8 @@ export class StreetScene extends Phaser.Scene {
   ticketGoal: Point = { x: 0, y: 0 };
   seats: Seat[] = [];
   calm = false;
+  /** 兌獎所換上的砲台和準星 */
+  private worn = { turret: 'turret-classic', reticle: 'reticle-classic' };
   private place: SceneId = 'street';
   private camera = CONFIG.camera;
 
@@ -149,8 +152,8 @@ export class StreetScene extends Phaser.Scene {
     const walkers = new Set([...Object.keys(CONFIG.monsters), ...Object.values(CRATES), 'airdrop']);
     for (const [key, canvas] of this.art) if (!walkers.has(key.split('-')[0]!)) this.textures.addCanvas(key, canvas);
     this.loadWalkers();
-    this.turret = this.add.image(0, 0, 'turret-pistol').setOrigin(0.5, 200 / 256).setDepth(DEPTH.turret).setVisible(false);
-    this.base = this.add.image(0, 0, 'base').setDepth(DEPTH.turret + 1).setVisible(false);
+    this.turret = this.add.image(0, 0, this.turretKey('pistol')).setOrigin(0.5, 200 / 256).setDepth(DEPTH.turret).setVisible(false);
+    this.base = this.add.image(0, 0, this.baseKey()).setDepth(DEPTH.turret + 1).setVisible(false);
     this.muzzle = this.add.image(0, 0, 'bang').setDepth(DEPTH.turret - 1).setVisible(false);
     this.reticle = this.add.graphics().setDepth(DEPTH.reticle);
     this.gauge = this.add.graphics().setDepth(DEPTH.turret + 2);
@@ -181,6 +184,24 @@ export class StreetScene extends Phaser.Scene {
     this.loadWalkers();
   }
 
+  /** 換上別的外觀；create 之前也可以呼叫 */
+  dress({ turret, reticle }: { turret: string; reticle: string }): void {
+    this.worn = { turret, reticle };
+  }
+
+  /** 每種外觀用到才畫一次 */
+  private turretKey(weapon: Parameters<typeof turretArt>[1]): string {
+    const key = `${this.worn.turret}/${weapon}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, turretArt(this.worn.turret, weapon));
+    return key;
+  }
+
+  private baseKey(): string {
+    const key = `${this.worn.turret}/base`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, baseArt(this.worn.turret, this.art.get('rocket')!));
+    return key;
+  }
+
   /** 角色貼圖很占顯示記憶體，只載入這個場景會出現的 */
   private loadWalkers(): void {
     const { spawn, boss } = SCENES[this.place];
@@ -198,7 +219,7 @@ export class StreetScene extends Phaser.Scene {
     const dt = Math.min(delta, 100) / 1000;
     this.camera = game.config.camera;
     // 魔王或挑戰進行時街道停住：怪物不走，也不能用補間時間抖動
-    const frozen = game.boss.active || game.jackpot.active;
+    const frozen = game.boss.active || game.jackpot.active || !!game.offer;
     const { launcher } = game.players[0]!;
     this.bars.clear();
     this.train.draw(this.place === 'station' ? game.train : undefined, this.layout, frozen ? 0 : lead);
@@ -335,7 +356,7 @@ export class StreetScene extends Phaser.Scene {
         case 'impact': {
           const p = toScreen(this.layout, e.u, e.v);
           // 貼圖直徑 256，換算成剛好蓋住爆炸圈
-          const size = (game.config.rocket.radius * this.layout.k) / 128;
+          const size = (game.players[e.player]!.launcher.radius * this.layout.k) / 128;
           this.flash('glow', p.x, p.y, 2.3 * size, 620, 0.5);
           this.flash('ring', p.x, p.y, 1.3 * size, 420, 0.15);
           this.flash('ring', p.x, p.y, 1.7 * size, 620, 0.1);
@@ -370,6 +391,25 @@ export class StreetScene extends Phaser.Scene {
         }
         case 'mission':
           this.pop(`pop-mission-${e.tickets}`, this.layout.width / 2, this.layout.height * (this.clearLine() + 0.01), 0.8, 1200);
+          break;
+        case 'combo': {
+          // 準星上方；手指在準星下方，不會擋到
+          const y = Math.max(60 * this.density, aim.y - 96 * this.layout.k);
+          if (e.times > 1) {
+            this.pop(`combo-${e.times}`, aim.x, y, 0.9, 900);
+            this.flash('ring', aim.x, aim.y, 0.8 * this.layout.k, 360, 0.3, 0xffd93b);
+          } else this.pop('combo-lost', aim.x, y, 0.6, 600);
+          break;
+        }
+        case 'perk': {
+          const { x, y, scale } = this.turretBase();
+          this.flash('ring', x, y, 1.5 * scale, 480, 0.2, 0xffd93b);
+          this.burst('spark', 22, x, y - 40 * scale, scale);
+          break;
+        }
+        case 'treat':
+          for (const seat of this.seats) this.flyTicket(seat.goal.x, seat.goal.y, this.ticketGoal, 0, 0.9);
+          this.pop(`pop-${e.tickets}`, this.ticketGoal.x, this.ticketGoal.y - 54 * this.density, 0.7, 900, 0xff9fd0);
           break;
         case 'jackpot':
           this.playJackpot(e.stage, e.tickets);
@@ -534,7 +574,8 @@ export class StreetScene extends Phaser.Scene {
   /** 瞄準或飛行中的爆炸圈，以及會被炸到的怪 */
   private blastZone(game: Game, aim: Point) {
     const { launcher } = game.players[0]!;
-    const { radius, aimSeconds } = game.config.rocket;
+    const { aimSeconds } = game.config.rocket;
+    const { radius } = launcher;
     const { u, v } = launcher.flight ?? toAim(this.layout, aim.x, aim.y);
     return {
       ...toScreen(this.layout, u, v), radius: radius * this.layout.k, left: launcher.aimLeft / aimSeconds,
@@ -756,16 +797,16 @@ export class StreetScene extends Phaser.Scene {
     this.recoil = Math.max(0, this.recoil - dt * 9);
     const back = this.recoil * 9 * scale;
     this.turret
-      .setTexture(`turret-${launcher.aiming || launcher.flight ? 'rocket' : weapon}`)
+      .setTexture(this.turretKey(launcher.aiming || launcher.flight ? 'rocket' : weapon))
       .setRotation(angle)
       .setPosition(x - Math.sin(angle) * back, y + Math.cos(angle) * back)
       .setScale(0.62 * scale);
-    this.base.setPosition(x, y).setScale(0.5 * scale);
+    this.base.setTexture(this.baseKey()).setPosition(x, y).setScale(0.5 * scale);
     const tip = this.muzzlePoint();
     this.muzzle.setPosition(tip.x, tip.y).setScale(0.42 * scale * (0.6 + this.recoil)).setRotation(this.recoil * 3);
     drawGauge(this.gauge, { x, y }, scale, launcher.charge / game.config.rocket.need, 0.5 + Math.sin(this.time.now * 0.012) / 2);
     if (launcher.aiming || launcher.flight || (game.boss.active && !free)) return;
-    drawReticle(this.reticle, aim, this.lineScale(), weapon, player.weaponLeft / game.config.special.seconds, player.ledger.ammo === 0 && !free);
+    drawReticle(this.reticle, aim, this.lineScale(), weapon, player.weaponLeft / player.weaponSeconds, player.ledger.ammo === 0 && !free, this.worn.reticle, this.time.now * 0.0015);
   }
 
   private updateShake(dt: number): void {
@@ -798,8 +839,15 @@ export class StreetScene extends Phaser.Scene {
     this.tweens.add({ targets: img, alpha: 0, delay: duration - 180, duration: 180, onComplete: () => this.give(img) });
   }
 
+  /** 「+張數」的字樣；連擊加倍後超過 9 張的，用到才畫 */
+  private sumKey(tickets: number): string {
+    const key = `pop-${tickets}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, label(`+${tickets}`, 116, '#ffb52e'));
+    return key;
+  }
+
   private popTickets(tickets: number, x: number, y: number, s: number): void {
-    this.pop(`pop-${Math.min(9, tickets)}`, x, y, tickets >= 4 ? 0.9 : 0.62 + 0.2 * Math.min(1, s), tickets >= 4 ? 850 : 520);
+    this.pop(this.sumKey(tickets), x, y, tickets >= 4 ? 0.9 : 0.62 + 0.2 * Math.min(1, s), tickets >= 4 ? 850 : 520);
     const size = 0.42 * Math.max(this.layout.k, 0.7 * this.density);
     const count = Math.min(tickets, 4);
     for (let i = 0; i < count; i++) this.flyTicket(x + (i - (count - 1) / 2) * 40 * size, y + 40 * size, this.ticketGoal, 120 + i * 60);

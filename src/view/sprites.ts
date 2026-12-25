@@ -1,4 +1,5 @@
 import type { BossKind, SceneId, TargetKind } from '../config';
+import { drawOutfit } from './skins';
 import sheets from './sprites.json';
 
 /** 角色圖：public/art 底下一個角色一張，幾個姿勢排成一排。怎麼產生的見 scripts/art.py。 */
@@ -69,7 +70,18 @@ function icon(id: string, frame = 0): string {
   // 內層的 svg 會裁切，隔壁那一格才不會露出來
   return `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true"><svg width="${w}" height="${h}" viewBox="${frame * size + x} ${y} ${w} ${h}"><image href="${urlOf(id)}" width="${frames * size}" height="${size}"/></svg></svg>`;
 }
+/** 這種怪的每一種長相 */
+export const lookIcons = (kind: ArtKind) => Array.from({ length: looksOf(kind) }, (_, i) => icon(`${kind}-${i}`));
 export const characterIcon = (kind: ArtKind) => (isProp(kind) ? icon('crate-0', PROPS[kind]) : icon(`${kind}-0`));
 export const bossIcon = (kind: BossKind) => icon(`${kind}-0`);
-/** 隊友頭像：撈魚小弟、地瓜球老闆、雞蛋糕阿姨 */
-export const allyIcon = (i: number) => icon('ally-0', i);
+/** 隊友頭像：撈魚小弟、地瓜球老闆、雞蛋糕阿姨。戴帽子時框要放大，才裝得下 */
+export function allyIcon(i: number, outfit = ''): string {
+  const { frames, size, boxes } = SHEETS['ally-0']!;
+  const [x, y, w, h] = boxes[i]! as [number, number, number, number];
+  const extra = drawOutfit(outfit, i);
+  const mid = x + w / 2;
+  const half = Math.max(w / 2, extra?.half ?? 0);
+  const top = Math.min(y, extra?.top ?? y);
+  const view = [mid - half, top, half * 2, y + h - top].map(Math.round);
+  return `<svg viewBox="${view.join(' ')}" aria-hidden="true"><svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="${i * size + x} ${y} ${w} ${h}"><image href="${urlOf('ally-0')}" width="${frames * size}" height="${size}"/></svg>${extra?.svg ?? ''}</svg>`;
+}

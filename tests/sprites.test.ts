@@ -48,6 +48,6 @@ describe('角色圖', () => {
   });
 
   it('三位隊友的頭像都不同', () => {
-    expect(new Set([0, 1, 2].map(allyIcon)).size).toBe(3);
+    expect(new Set([0, 1, 2].map((i) => allyIcon(i))).size).toBe(3);
   });
 });

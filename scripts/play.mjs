@@ -1,4 +1,4 @@
-// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill]
+// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages]
 // 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -11,8 +11,15 @@ let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; console.log(`${ok ? '通過' : '失敗'}  ${name} ${extra}`); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function open(options) {
+/** 點亮燈籠會跳出三選一並停住遊戲：除了專門檢查選牌的那一組，都自動選第一張 */
+const autopick = (context) => context.addInitScript(() => setInterval(() => {
+  if (!window.byHand) document.querySelector('#offer:not([hidden]) [data-pick="0"]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+}, 120));
+
+async function open(options, saved = {}) {
   const context = await browser.newContext(options);
+  await autopick(context);
+  await context.addInitScript((data) => { if (!sessionStorage.getItem('seen')) { sessionStorage.setItem('seen', '1'); for (const [k, v] of Object.entries(data)) localStorage.setItem(`night-market-zombies.${k}`, v); } }, saved);
   const page = await context.newPage();
   page.problems = [];
   page.on('pageerror', (e) => page.problems.push(e.message));
@@ -114,7 +121,7 @@ async function desktop() {
   await page.keyboard.press('Enter');
   await wait(200);
   const again = await state(page);
-  check('再玩一局：重新開始', again.mode === 'playing' && again.tickets === 0 && again.coins === 7 && again.ammo === 20, JSON.stringify(again));
+  check('再玩一局：重新開始', again.mode === 'playing' && again.tickets === 0 && again.coins === 6 && again.ammo === 20, JSON.stringify(again));
   check('電腦：沒有錯誤訊息', page.problems.length === 0, page.problems.join(' / '));
 }
 
@@ -229,7 +236,7 @@ async function overlap(page, name) {
     const box = (id) => find(id).getBoundingClientRect();
     const seen = (id) => box(id).width > 0 && getComputedStyle(find(id)).visibility === 'visible';
     const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    const ids = ['#mission', '#best', '#tools', '#special', '#jackpot', '#coin', '#panel', '#hint', ...[1, 2, 3].map((n) => `#seats li:nth-child(${n})`)].filter(seen);
+    const ids = ['#mission', '#best', '#tools', '#special', '#jackpot', '#coin', '#panel', '#hint', '#combo', ...[1, 2, 3].map((n) => `#seats li:nth-child(${n})`)].filter(seen);
     return ids.flatMap((a, i) => ids.slice(i + 1).filter((b) => hit(box(a), box(b))).map((b) => `${a}/${b}`));
   });
   check(`${name}：計分元件互不重疊`, clash.length === 0, clash.join(' '));
@@ -278,6 +285,7 @@ async function gallery(page, name, move, press, letGo) {
 /** 選場景、紀錄分開記、換場景不殘留 */
 async function travel() {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await autopick(context);
   await context.addInitScript(() => { if (!localStorage.getItem('seen')) { localStorage.setItem('seen', '1'); localStorage.setItem('night-market-zombies.best', '438'); } });
   const page = await context.newPage();
   const problems = [];
@@ -321,7 +329,7 @@ async function travel() {
 async function small(name, viewport) {
   const page = await open({ viewport, hasTouch: true, isMobile: true });
   const fits = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => { const b = el.getBoundingClientRect(); return b.left < 0 || b.right > innerWidth || b.top < 0 || b.bottom > innerHeight; }).map((el) => el.id || el.textContent), sel);
-  let out = await fits('#title h1, .card');
+  let out = await fits('#title h1, .card, .doors button');
   check(`${name} ${viewport.width}x${viewport.height}：選單放得下`, out.length === 0, out.join(' '));
   await page.tap('#go-harbor');
   await page.evaluate(() => { window.app.game.boss.clock = 45; window.app.controls.trigger = true; });
@@ -329,7 +337,7 @@ async function small(name, viewport) {
   await gallery(page, name, (x, y) => page.evaluate(([a, b]) => Object.assign(window.app.controls, { x: a, y: b }), [x, y]), async () => undefined, () => page.evaluate(() => { window.app.controls.trigger = false; }));
   await page.evaluate(() => { const g = window.app.game, l = g.players[0].ledger; g.jackpot.lamps = 0; l.spend('coins', 'test', l.coins); l.spend('ammo', 'test', l.ammo); });
   await settled(page);
-  out = await fits('#result, #result li, #again, #switch');
+  out = await fits('#result, #result li, #again, #switch, #result-shop');
   check(`${name} ${viewport.width}x${viewport.height}：結算放得下`, out.length === 0, out.join(' '));
   check(`${name}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join(' / '));
 }
@@ -611,7 +619,231 @@ async function blocked() {
   check('不能存資料時仍可遊玩', (await state(page)).mode === 'playing' && problems.length === 0, problems.join(' / '));
 }
 
+/** 擺出三選一；remember 記下當下的狀態，用來檢查遊戲有沒有停住 */
+const deal = (page) => page.evaluate(() => { const { game } = window.app; game.lightLamp(game.players[0]); });
+const frozen = (page) => page.evaluate(() => { const { game: g } = window.app; return JSON.stringify([g.time, g.players[0].ledger.ammo, g.targets.map((t) => [t.id, t.dist]), g.players.slice(1).map((p) => p.ledger.tickets)]); });
+const taken = (page) => page.evaluate(() => [...window.app.game.players[0].perks.taken].map(([id, n]) => `${id}${n}`).join());
+const shown = (page) => page.waitForSelector('#offer:not([hidden])', { timeout: 6000 });
+
+/** 連擊和三選一：滑鼠、鍵盤、暫停 */
+async function cards() {
+  const page = await open({ viewport: { width: 1280, height: 720 } });
+  await page.evaluate(() => { window.byHand = true; });
+  await page.click('#go-street');
+  await page.mouse.move(640, 360);
+  await wait(200);
+  // 連擊：真的打 5 隻以上
+  await page.mouse.down();
+  let most = 0, times = 1;
+  for (let i = 0; i < 160 && times < 2; i++) {
+    const t = await target(page);
+    if (t) await page.mouse.move(t.x, t.y);
+    ({ most, times } = await page.evaluate(() => { const { combo } = window.app.game.players[0]; return { most: combo.best, times: combo.times }; }));
+    await wait(40);
+  }
+  await wait(80);
+  const hud = await page.evaluate(() => ({ seen: !document.getElementById('combo').hidden, times: document.getElementById('combo-times').textContent }));
+  check('連擊：連續打中就加倍，畫面有顯示', times === 2 && hud.seen && hud.times === '×2', `最長 ${most}`);
+  await overlap(page, '連擊顯示時');
+  await page.mouse.move(640, 30);
+  await wait(500);
+  check('連擊：打空就歸零', await page.evaluate(() => window.app.game.players[0].combo.count === 0 && document.getElementById('combo').hidden));
+
+  // 按著不放時跳出三張牌
+  await deal(page);
+  await shown(page);
+  await wait(100);
+  const a = await frozen(page);
+  await page.keyboard.press('1');
+  await wait(100);
+  check('選牌：剛跳出來時不會誤選', (await taken(page)) === '');
+  await wait(900);
+  check('選牌：三張不同的牌，街道停住、不耗子彈', a === await frozen(page) && new Set(await page.$$eval('.perk strong', (els) => els.map((el) => el.textContent))).size === 3);
+  const text = await page.textContent('#offer-cards');
+  await page.keyboard.press('KeyP');
+  const hidden = await page.evaluate(() => { const b = document.getElementById('offer').getBoundingClientRect(); return b.width === 0; });
+  await page.mouse.up();
+  await page.click('#resume');
+  await wait(200);
+  check('選牌：暫停時收起來，回來還是同樣三張', hidden && (await state(page)).mode === 'playing' && text === await page.textContent('#offer-cards') && a === await frozen(page));
+  const want = await page.evaluate(() => window.app.game.offer.cards[1]);
+  await page.keyboard.press('2');
+  await wait(300);
+  check('選牌：按 2 選中間那張，街道繼續', (await taken(page)) === `${want}1` && a !== await frozen(page) && await page.isHidden('#offer'), want);
+
+  await deal(page);
+  await shown(page);
+  await wait(800);
+  const ammo = (await state(page)).ammo;
+  const third = await page.evaluate(() => { const g = window.app.game; return [g.offer.cards[2], g.players[0].perks.level(g.offer.cards[2]) + 1]; });
+  await page.click('[data-pick="2"]');
+  await wait(250);
+  const now = await state(page);
+  check('選牌：滑鼠點得到，不會順便開槍', (await taken(page)).includes(third.join('')) && now.ammo === ammo + (third[0] === 'ammo' ? 12 : 0), third.join(''));
+  await page.keyboard.press('KeyP');
+  check('暫停時列出這局的強化', (await page.$$('#paused-perks li')).length === Number(await page.evaluate(() => window.app.game.players[0].perks.taken.size)));
+  await page.click('#resume');
+
+  // 八種牌各拿一張：畫面跟著規則走，沒有錯誤
+  await page.evaluate(() => { const { game } = window.app; for (const id of ['ammo', 'pierce', 'chain', 'long', 'charge', 'blast', 'steady', 'share']) if (!game.players[0].perks.level(id)) game.givePerk(game.players[0], id); });
+  await page.mouse.move(640, 330);
+  await page.mouse.down();
+  await fill(page);
+  await until(page, () => window.app.game.players[0].launcher.aiming);
+  const zone = await page.evaluate(() => { const { game } = window.app; return game.players[0].launcher.radius / game.config.rocket.radius; });
+  await wait(500);
+  await page.mouse.up();
+  await until(page, () => !window.app.game.players[0].launcher.busy);
+  check('強化：特大份導彈的爆炸圈變大', zone === 1.5, `${zone} 倍`);
+  // 新的一局要從頭來過
+  await page.evaluate(() => { const l = window.app.game.players[0].ledger; l.spend('coins', 'test', l.coins); l.spend('ammo', 'test', l.ammo); });
+  await settled(page);
+  const extra = await page.textContent('#result-extra');
+  check('結算：寫出錢包和最長連擊', /錢包共 [\d,]+ 張/.test(extra) && Number(/最長連擊 (\d+)/.exec(extra)[1]) >= most, extra);
+  await page.click('#again');
+  await wait(200);
+  check('再玩一局：強化和連擊都歸零', (await taken(page)) === '' && await page.evaluate(() => window.app.game.players[0].combo.best < 5 && document.getElementById('combo').hidden));
+  check('連擊與選牌：沒有錯誤訊息', page.problems.length === 0, page.problems.join(' / '));
+}
+
+/** 手機：一根手指按著瞄準，另一根選牌；放開再選也可以 */
+async function cardsTouch(name, viewport) {
+  const page = await open({ viewport, hasTouch: true, isMobile: true });
+  await page.evaluate(() => { window.byHand = true; });
+  await page.tap('#go-hill');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  const finger = { x: viewport.width / 2, y: viewport.height * 0.7, id: 1 };
+  await touch('touchStart', [finger]);
+  await wait(300);
+  await deal(page);
+  await shown(page);
+  await wait(900);
+  const lost = await page.evaluate(() => [...document.querySelectorAll('#offer-title, .perk, .perk .text, .perk strong')].filter((el) => { const b = el.getBoundingClientRect(); const c = (el.closest('.perk') ?? el).getBoundingClientRect(); return b.left < 0 || b.right > innerWidth || b.top < 0 || b.bottom > innerHeight || b.bottom > c.bottom + 1 || b.right > c.right + 1; }).length);
+  check(`${name}：三張牌都放得下`, lost === 0, `${lost} 個超出`);
+  await page.screenshot({ path: `${out}/cards-${viewport.width}.png` });
+  const centre = async (n) => { const b = await page.locator(`[data-pick="${n}"]`).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, id: 2 }; };
+  const want = await page.evaluate(() => window.app.game.offer.cards[1]);
+  const second = await centre(1);
+  await touch('touchStart', [finger, second]);
+  await touch('touchEnd', [second]);
+  await wait(250);
+  check(`${name}：一手瞄準、另一手選牌`, (await taken(page)) === `${want}1` && (await state(page)).trigger, want);
+  await touch('touchCancel', []);
+  await deal(page);
+  await shown(page);
+  await wait(900);
+  await page.tap('[data-pick="0"]');
+  await wait(250);
+  check(`${name}：放開手指再點牌也可以`, await page.isHidden('#offer') && !(await state(page)).trigger);
+  check(`${name}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join(' / '));
+}
+
+const profile = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('night-market-zombies.profile') ?? 'null'));
+
+/** 兌獎所和圖鑑：兌換、換裝、解鎖、重新整理後還在 */
+async function shopping() {
+  const page = await open({ viewport: { width: 1280, height: 720 } }, { best: '438', 'best.harbor': '300' });
+  const state7 = (id) => page.textContent(`#${id} .state`);
+  check('兌獎所：第一次打開，以前的最佳紀錄加起來當開戶禮', (await page.textContent('#open-shop-note')) === '738 張' && (await page.textContent('#open-dex-note')) === '0 / 21');
+  await page.click('#open-shop');
+  await page.click('#turret-tea');
+  check('兌獎所：彩票不夠換不了', (await state7('turret-tea')) === '還差 162 張' && (await page.textContent('#shop-tickets')) === '738');
+  await page.click('#turret-lantern');
+  const ask = await state7('turret-lantern');
+  await page.click('#reticle-star');
+  check('兌獎所：要再按一次才會換，改按別的就取消', ask === '再按一次兌換' && (await state7('turret-lantern')) === '400 張' && (await page.textContent('#shop-tickets')) === '738');
+  await page.click('#turret-lantern');
+  await page.click('#turret-lantern');
+  await page.click('#reticle-star');
+  await page.click('#reticle-star');
+  check('兌獎所：扣掉彩票並直接換上', (await page.textContent('#shop-tickets')) === '138' && (await state7('turret-lantern')) === '使用中' && (await state7('reticle-star')) === '使用中' && (await state7('turret-classic')) === '換上');
+  await page.keyboard.press('Escape');
+  check('兌獎所：Esc 回到選單', await page.isVisible('#title') && (await page.textContent('#open-shop-note')) === '138 張');
+  await page.reload();
+  await page.waitForSelector('#go-street:not([disabled])');
+  await page.click('#go-street');
+  await page.mouse.move(640, 360);
+  await wait(400);
+  const look = () => page.evaluate(() => window.app.scene.children.list.map((o) => o.texture?.key ?? '').filter((k) => k.startsWith('turret-')).join());
+  check('重新整理後外觀還在，遊戲裡看得到', (await look()).includes('turret-lantern/pistol') && (await look()).includes('turret-lantern/base'), await look());
+
+  // 打倒過就解鎖；魔王也算
+  await page.evaluate(() => { window.app.game.boss.clock = 45; window.app.game.players[0].launcher.charge = 0; });
+  await until(page, () => window.app.game.boss.stage === 'tap');
+  await page.evaluate(() => { window.app.game.boss.hits = window.app.game.boss.need - 1; }).catch(() => undefined);
+  for (let i = 0; i < 40 && (await special(page)).stage === 'tap'; i++) { await page.mouse.click(640, 360); await wait(30); }
+  await until(page, () => window.app.game.boss.stage === 'away');
+  await page.mouse.down();
+  for (let i = 0; i < 60; i++) { const t = await target(page); if (t) await page.mouse.move(t.x, t.y); await wait(50); }
+  await page.mouse.up();
+  const kills = await page.evaluate(() => Object.entries(window.app.tally).filter(([k, n]) => n && k !== 'airdrop').map(([k]) => k).sort().join());
+  const before = await profile(page);
+  await page.evaluate(() => { const l = window.app.game.players[0].ledger; l.spend('coins', 'test', l.coins); l.spend('ammo', 'test', l.ammo); });
+  await settled(page);
+  const after = await profile(page);
+  const got = Number(await page.textContent('#result-tickets'));
+  check('結算：彩票存進錢包', before.tickets === 138 && after.tickets === 138 + got, `138 + ${got} = ${after.tickets}`);
+  const found = Object.keys(after.beaten).sort();
+  check('圖鑑：打倒的怪和魔王都解鎖', found.includes('tea') && kills.split(',').filter((k) => k !== 'crate').every((k) => found.includes(k)), found.join());
+  check('結算：第一次打倒的有「新」標記', (await page.$$('#result .fresh')).length === found.filter((k) => k !== 'tea').length);
+  await page.click('#result-shop');
+  await page.click('#shop .back');
+  check('從結算打開兌獎所，返回時回到結算', await page.isVisible('#result'));
+  await page.click('#switch');
+  await page.click('#open-dex');
+  await page.click('#dex-tea');
+  const known = await page.textContent('#dex-name');
+  await page.click('#dex-dragon');
+  const unknown = await page.evaluate(() => [document.getElementById('dex-name').textContent, document.getElementById('dex-facts').textContent, document.getElementById('dex-dragon').className].join());
+  check('圖鑑：打過的看得到名字，沒打過的只有剪影和出沒地點', known === '珍奶魔王' && unknown === '？？？,出沒：山城燈會,cell locked', unknown);
+  check('圖鑑：剛好 21 格', (await page.$$('#dex-list .cell')).length === 21 && (await page.textContent('#dex-count')) === `${found.length} / 21`);
+  check('兌獎所與圖鑑：沒有錯誤訊息', page.problems.length === 0, page.problems.join(' / '));
+}
+
+/** 壞掉或被改過的存檔不能讓遊戲打不開 */
+async function broken() {
+  for (const [name, saved] of Object.entries({ 亂碼: '{{{', 型別不對: '{"tickets":"lots","owned":5,"worn":null,"beaten":[1]}', 不存在的外觀: '{"tickets":-9,"owned":["x"],"worn":{"turret":"x","reticle":"turret-gold","outfit":7},"beaten":{"office":"a","ghost":3}}' })) {
+    const page = await open({ viewport: { width: 800, height: 600 } }, { profile: saved });
+    await page.click('#open-shop');
+    const worn = await page.$$eval('.item.worn', (els) => els.map((el) => el.id).join());
+    await page.click('#shop .back');
+    await page.click('#go-street');
+    await wait(300);
+    check(`存檔壞掉（${name}）：用原廠外觀照常開始`, worn === 'turret-classic,reticle-classic,outfit-classic' && (await state(page)).mode === 'playing' && page.problems.length === 0, `${worn} ${page.problems.join(' / ')}`);
+    await page.context().close();
+  }
+}
+
+/** 各種螢幕：兌獎所和圖鑑不能左右超出，返回鍵一直看得到 */
+async function pages(sizes) {
+  for (const [width, height] of sizes) {
+    const page = await open({ viewport: { width, height }, hasTouch: true, isMobile: width < 800 }, { profile: JSON.stringify({ tickets: 12345, owned: [], worn: {}, beaten: { office: 1234, seer: 2 } }) });
+    for (const [name, id] of [['兌獎所', 'shop'], ['圖鑑', 'dex']]) {
+      await page.click(`#open-${id}`);
+      if (id === 'dex') await page.click('#dex-office');
+      const bad = await page.evaluate((s) => {
+        const menu = document.getElementById('menu');
+        const cut = [...document.querySelectorAll(`#${s} :is(button, strong, .state, h2, h3, p, svg, canvas)`)].filter((el) => { const b = el.getBoundingClientRect(); return !el.ownerSVGElement && b.width && (b.left < -1 || b.right > innerWidth + 1 || el instanceof HTMLElement && el.tagName !== 'CANVAS' && el.clientWidth && el.scrollWidth > el.clientWidth + 2); }).map((el) => `${el.tagName}#${el.id}「${el.textContent}」`);
+        menu.scrollTop = 1e5;
+        const last = document.querySelector(`#${s}`).getBoundingClientRect(), back = document.querySelector(`#${s} .back`).getBoundingClientRect();
+        if (last.bottom > innerHeight + 1) cut.push(`底部超出 ${last.bottom - innerHeight}`);
+        if (back.top < -1) cut.push('返回鍵捲走了');
+        return cut;
+      }, id);
+      check(`${width}x${height}：${name}放得下`, bad.length === 0, bad.join(' '));
+      await page.screenshot({ path: `${out}/${id}-${width}.png` });
+      await page.click(`#${id} .back`);
+    }
+    check(`${width}x${height}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join(' / '));
+    await page.context().close();
+  }
+}
+
 const groups = {
+  cards: [cards, () => cardsTouch('選牌直式', { width: 375, height: 553 }), () => cardsTouch('選牌橫式', { width: 667, height: 375 })],
+  book: [shopping, broken],
+  pages: [() => pages([[375, 553], [667, 375]]), () => pages([[320, 568], [750, 342]]), () => pages([[768, 1024], [1280, 720]])],
   play: [desktop, () => phone('直式', 'iPhone 13', 'harbor'), () => phone('橫式', 'iPhone 13 landscape', 'street')],
   special: [specials, pixels, blocked],
   harbor: [travel, () => small('直式小螢幕', { width: 375, height: 553 }), () => small('橫式', { width: 750, height: 342 }), () => small('平板', { width: 768, height: 1024 })],

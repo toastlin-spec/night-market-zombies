@@ -1,10 +1,13 @@
 import * as Phaser from 'phaser';
 import { CONFIG, SCENES, type SceneId } from './config';
+import type { DexId } from './config/dex';
 import { Game, TICKS_PER_SECOND } from './core/game';
 import type { GameEvent, PlayerInput } from './core/types';
+import { beat, readProfile, type Profile } from './profile';
 import { Controls } from './input/controls';
 import { load, save } from './storage';
 import { Sound } from './view/audio';
+import { amount, Book } from './view/book';
 import { $, Hud, type Tally } from './view/hud';
 import { layoutFor, toAim } from './view/layout';
 import { StreetScene } from './view/scene';
@@ -19,7 +22,7 @@ const STEP = 1000 / TICKS_PER_SECOND;
 const MAX_STEPS = 6;
 const MAX_PIXELS = 2_600_000;
 
-type Mode = 'title' | 'playing' | 'paused' | 'result';
+type Mode = 'title' | 'playing' | 'paused' | 'result' | 'shop' | 'dex';
 const newTally = () => Object.fromEntries([...Object.keys(CONFIG.monsters), 'crate'].map((kind) => [kind, 0])) as Tally;
 
 const PLACES = Object.keys(SCENES) as SceneId[];
@@ -35,11 +38,22 @@ class App {
   private hasFired = false;
   private tally = newTally();
   private readonly best = Object.fromEntries(PLACES.map((id) => [id, Number(load(BEST_KEYS[id])) || 0])) as Record<SceneId, number>;
+  /** 沒有存檔時，把以前的最佳紀錄加起來當開戶禮 */
+  private readonly profile: Profile = readProfile(load('profile'), PLACES.reduce((sum, id) => sum + this.best[id], 0));
+  /** 這一局第一次打倒的怪 */
+  private fresh = new Set<string>();
+  /** 選了第幾張強化，下一格交給規則 */
+  private pick: number | undefined;
+  /** 從哪裡打開兌獎所或圖鑑，返回時回去 */
+  private from: 'title' | 'result' = 'title';
+  private readonly book: Book;
   private readonly controls = new Controls();
   private readonly hud = new Hud();
   private readonly sound = new Sound(load('muted') === '1');
 
-  constructor(private readonly scene: StreetScene, private readonly phaser: Phaser.Game) {
+  constructor(private readonly scene: StreetScene, private readonly phaser: Phaser.Game, rocket: HTMLCanvasElement) {
+    this.book = new Book(this.profile, rocket, (bought) => { this.dress(); this.keep(); this.sound.unlock(); this.sound.play(bought ? 'buy' : 'ammo'); });
+    this.dress();
     this.controls.bind($('stage'));
     scene.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     scene.onShake = (x, y) => { $('stage').style.transform = x || y ? `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` : ''; };
@@ -48,6 +62,13 @@ class App {
     for (const id of PLACES) $(`go-${id}`).addEventListener('click', () => { this.travel(id); this.start(); });
     $('switch').addEventListener('click', () => this.show('title'));
     $('again').addEventListener('click', () => this.start());
+    for (const id of ['open-shop', 'result-shop']) $(id).addEventListener('click', () => this.read('shop'));
+    $('open-dex').addEventListener('click', () => this.read('dex'));
+    for (const el of document.querySelectorAll('.back')) el.addEventListener('click', () => this.show(this.from));
+    // 和投幣一樣，另一手按著時不會有 click，所以用 pointerdown；鍵盤觸發的 click detail 是 0
+    const choose = (e: Event) => { const card = (e.target as HTMLElement).closest<HTMLElement>('[data-pick]'); if (card) this.pick = Number(card.dataset.pick); };
+    $('offer').addEventListener('pointerdown', (e) => { e.preventDefault(); choose(e); });
+    $('offer').addEventListener('click', (e) => { if (e.detail === 0) choose(e); });
     $('resume').addEventListener('click', () => this.resume());
     $('pause').addEventListener('click', () => this.pause());
     $('mute').addEventListener('click', () => this.toggleMute());
@@ -93,6 +114,8 @@ class App {
     this.lag = 0;
     this.hasFired = false;
     this.tally = newTally();
+    this.fresh.clear();
+    this.pick = undefined;
     this.controls.release();
     this.controls.x = innerWidth / 2;
     this.controls.y = innerHeight * 0.45;
@@ -104,6 +127,8 @@ class App {
     if (this.mode !== 'playing') return;
     this.controls.release();
     this.sound.suspend();
+    this.keep();
+    this.hud.paused(this.game);
     this.show('paused');
   }
 
@@ -114,20 +139,40 @@ class App {
   }
 
   private finish(): void {
-    const { tickets } = this.game.players[0]!.ledger;
-    const { place, best } = this;
+    const { ledger: { tickets }, combo } = this.game.players[0]!;
+    const { place, best, profile } = this;
+    profile.tickets += tickets;
+    this.keep();
     const record = tickets > best[place];
     if (record) {
       best[place] = tickets;
       save(BEST_KEYS[place], String(tickets));
     }
     this.hud.best(best, place);
-    this.hud.result(place, tickets, best[place], record, this.tally);
+    this.hud.result(place, tickets, best[place], record, this.tally, `錢包共 ${amount(profile.tickets)} 張　最長連擊 ${combo.best}`, this.fresh);
     this.sound.play(record ? 'record' : 'over');
     this.controls.release();
     this.scene.clear();
     this.game = this.backdrop();
     this.show('result');
+  }
+
+  /** 換上兌獎所選的外觀 */
+  private dress(): void {
+    const { worn } = this.profile;
+    this.scene.dress(worn);
+    this.hud.dress(worn.outfit);
+  }
+
+  private keep(): void {
+    save('profile', JSON.stringify(this.profile));
+  }
+
+  private read(page: 'shop' | 'dex'): void {
+    this.from = this.mode === 'result' ? 'result' : 'title';
+    this.book[page]();
+    this.show(page);
+    $('menu').scrollTop = 0;
   }
 
   private show(mode: Mode): void {
@@ -139,8 +184,12 @@ class App {
     $('title').hidden = mode !== 'title';
     $('paused').hidden = mode !== 'paused';
     $('result').hidden = mode !== 'result';
+    $('shop').hidden = mode !== 'shop';
+    $('dex').hidden = mode !== 'dex';
+    if (mode === 'title') this.book.entries();
+    const first = { title: `#go-${this.place}`, paused: '#resume', result: '#again', shop: '#shop .back', dex: '#dex .back' };
     if (playing) this.placeGoals();
-    else $(mode === 'paused' ? 'resume' : mode === 'result' ? 'again' : `go-${this.place}`).focus({ preventScroll: true });
+    else document.querySelector<HTMLElement>(first[mode as keyof typeof first])!.focus({ preventScroll: true });
   }
 
   private frame(delta: number): void {
@@ -151,6 +200,7 @@ class App {
       while (this.lag >= STEP) {
         this.lag -= STEP;
         this.game.step(this.mode === 'playing' ? [this.input(aimPx)] : []);
+        this.pick = undefined;
       }
       const events = this.game.drainEvents();
       scene.play(events, this.game, aimPx);
@@ -168,6 +218,7 @@ class App {
       coin: controls.takeCoin(),
       released: controls.takeReleased(),
       taps: controls.takeTaps(),
+      ...(this.pick !== undefined && { pick: this.pick }),
     };
   }
 
@@ -181,7 +232,7 @@ class App {
         case 'shot': this.hasFired = true; sound.play(e.weapon); break;
         case 'empty': sound.play('empty'); break;
         case 'hit': sound.play('hit'); break;
-        case 'kill': this.tally[e.kind]++; sound.play(e.tickets >= 4 ? 'bigKill' : 'kill'); break;
+        case 'kill': this.tally[e.kind]++; this.meet(e.kind); sound.play(e.tickets >= 4 ? 'bigKill' : 'kill'); break;
         case 'explode': sound.play(e.small ? 'cracker' : 'explode'); break;
         case 'open': this.tally.crate++; if (e.reward === 'ammo') sound.play('ammo'); break;
         case 'weapon': if (e.weapon !== 'pistol') sound.play('weapon'); break;
@@ -201,22 +252,40 @@ class App {
             sound.play('boss');
             // 按鈕若還有焦點，空白鍵會變成按按鈕
             (document.activeElement as HTMLElement | null)?.blur();
-          } else if (e.stage === 'broken') sound.play('broken');
+          } else if (e.stage === 'broken') {
+            sound.play('broken');
+            // 算命仙走在街上，打倒時已經記過
+            if (this.game.config.boss.kind !== 'seer') this.meet(this.game.config.boss.kind);
+          }
           break;
         case 'lamp': sound.play('lamp'); this.hud.lit(this.game.time); break;
         case 'pop': sound.play('pop'); break;
         case 'jackpot': if (e.stage !== 'shoot') sound.play(({ enter: 'stall', won: 'jackpot', gone: 'gone' } as const)[e.stage]); break;
         case 'coin': sound.play('coin'); break;
+        case 'combo': sound.play(e.times > 1 ? 'combo' : 'comboLost'); break;
+        case 'offer':
+          sound.play('offer');
+          (document.activeElement as HTMLElement | null)?.blur();
+          break;
+        case 'perk': sound.play('perk'); this.hud.chose(e.perk, e.level, this.game.time); break;
+        case 'treat': sound.play('ammo'); break;
         case 'over': over = true; break;
       }
     }
     if (over) this.finish();
   }
 
+  /** 圖鑑記一筆 */
+  private meet(id: DexId): void {
+    if (beat(this.profile, id)) this.fresh.add(id);
+  }
+
   private key(e: KeyboardEvent): void {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyM') this.toggleMute();
     if (this.mode === 'playing' && e.code === 'KeyC') this.controls.pressCoin();
+    const digit = /^(?:Digit|Numpad)([1-3])$/.exec(e.code);
+    if (digit && this.mode === 'playing' && this.game.offer) this.pick = Number(digit[1]) - 1;
     if (this.mode === 'playing' && this.game.boss.active && e.code === 'Space') {
       e.preventDefault();
       this.controls.tapKey(true);
@@ -224,6 +293,7 @@ class App {
     if (e.code === 'KeyP' || e.code === 'Escape') {
       if (this.mode === 'playing') this.pause();
       else if (this.mode === 'paused') this.resume();
+      else if (e.code === 'Escape' && (this.mode === 'shop' || this.mode === 'dex')) this.show(this.from);
     }
   }
 
@@ -272,11 +342,12 @@ class App {
 async function boot(): Promise<void> {
   $('street').innerHTML = drawStreet();
   // 字型載不到就用系統字型，不讓玩家乾等
-  const font = document.fonts.load(FONT.replace('%', '40'), '+0123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成射氣球收攤大獎冰算命仙登場煙火砲！').catch(() => undefined);
+  const font = document.fonts.load(FONT.replace('%', '40'), '+0123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成射氣球收攤大獎冰算命仙登場煙火砲擊×斷了！').catch(() => undefined);
   await Promise.race([font, new Promise((done) => setTimeout(done, 2500))]);
-  const scene = new StreetScene(await createArt());
+  const art = await createArt();
+  const scene = new StreetScene(art);
   scene.onReady = () => {
-    const app = new App(scene, scene.game);
+    const app = new App(scene, scene.game, art.get('rocket')!);
     // 只有測試版才開放，正式版不會留下後門
     if (import.meta.env.MODE === 'test') Object.assign(window, { app });
   };

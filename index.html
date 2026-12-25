@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>夜市殭屍</title>
-<meta name="claude:search" content="夜市殭屍是一款在瀏覽器玩的射擊街機遊戲，有三個電腦隊友一起打。可以選夜市大街、漁港碼頭、地下車站或山城燈會四個場景。玩家掃射迎面走來的卡通殭屍、橫著走的螃蟹和越打越大的河豚，賺取虛擬彩票，打破箱子和空投可以拿到機關槍、散彈槍或閃電槍，集滿彩票能發射導彈，還要連點擊退珍奶魔王，或射中亮起的章魚燒打倒章魚燒魔王；點亮三盞燈籠就能射氣球挑戰大獎。畫面有紅燈籠、攤販招牌和霓虹紫夜空，漁港有掛滿燈泡的漁船和燈塔，地下車站從斜上方看，列車進站開門就放出一批殭屍，還有會放電的算命仙和冰爆槍，山城燈會有長石階、滿天天燈、礦車、舞獅、煙火砲和要追著射的花燈龍，可用滑鼠或觸控遊玩。">
+<meta name="claude:search" content="夜市殭屍是一款在瀏覽器玩的射擊街機遊戲，有三個電腦隊友一起打。可以選夜市大街、漁港碼頭、地下車站或山城燈會四個場景。玩家掃射迎面走來的卡通殭屍、橫著走的螃蟹和越打越大的河豚，賺取虛擬彩票，打破箱子和空投可以拿到機關槍、散彈槍或閃電槍，集滿彩票能發射導彈，還要連點擊退珍奶魔王，或射中亮起的章魚燒打倒章魚燒魔王；點亮三盞燈籠就能射氣球挑戰大獎。畫面有紅燈籠、攤販招牌和霓虹紫夜空，漁港有掛滿燈泡的漁船和燈塔，地下車站從斜上方看，列車進站開門就放出一批殭屍，還有會放電的算命仙和冰爆槍，山城燈會有長石階、滿天天燈、礦車、舞獅、煙火砲和要追著射的花燈龍，連續打中會累積連擊讓彩票加倍，每點亮一盞燈籠可以三選一強化；賺到的彩票能在兌獎所換砲台、準星和隊友服裝，打倒過的殭屍會收進圖鑑。可用滑鼠或觸控遊玩。">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#160a2c">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -36,6 +36,7 @@
     <li class="plate"><span class="face"></span><small>地瓜球老闆</small><b id="seat-2">0</b></li>
     <li class="plate"><span class="face"></span><small>雞蛋糕阿姨</small><b id="seat-3">0</b></li>
   </ul>
+  <div id="combo" hidden><b id="combo-times"></b><span><i id="combo-guard" hidden>穩</i><span id="combo-count"></span></span><div class="meter"><i id="combo-bar"></i></div></div>
   <p id="hint" role="status"></p>
   <div id="special" hidden>
     <b id="special-title"></b>
@@ -47,6 +48,11 @@
     <div class="plate" id="tickets"><b id="ticket-value">0</b><span class="sr">張彩票</span><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M2 2H46V11a5 5 0 0 0 0 10V30H2V21a5 5 0 0 0 0-10Z" fill="#7fe3ff"/><path d="M24 7l3 6 6 1-4.5 4.5 1 6.5-5.5-3-5.5 3 1-6.5L15 14l6-1Z" fill="#fff"/></svg></div>
   </div>
   <button id="coin" type="button"><span>投幣</span><small>+20 發</small><em>剩 <b id="coin-value">0</b> 枚</em></button>
+  <div id="offer" role="dialog" aria-modal="true" aria-labelledby="offer-title" hidden>
+    <p id="offer-title">燈籠亮了，選一個強化！</p>
+    <div id="offer-cards"></div>
+    <p class="keys">也可以按 1、2、3</p>
+  </div>
 </div>
 
 <div id="menu">
@@ -59,20 +65,42 @@
       <button class="card" id="go-station" type="button" disabled><span class="icon"></span><strong>地下車站</strong><small>算命仙</small><span class="record">準備中</span></button>
       <button class="card" id="go-hill" type="button" disabled><span class="icon"></span><strong>山城燈會</strong><small>花燈龍</small><span class="record">準備中</span></button>
     </div>
+    <div class="doors">
+      <button type="button" id="open-shop"><strong>彩票兌獎所</strong><span id="open-shop-note"></span></button>
+      <button type="button" id="open-dex"><strong>殭屍圖鑑</strong><span id="open-dex-note"></span></button>
+    </div>
     <p class="keys">C 投幣　M 靜音　P 暫停</p>
   </section>
   <section id="paused" hidden>
     <h2>暫停中</h2>
+    <ul id="paused-perks" aria-label="這局的強化"></ul>
     <button class="go" id="resume" type="button">繼續</button>
+  </section>
+  <section id="shop" class="book" hidden>
+    <header><button type="button" class="back" aria-label="返回">‹</button><h2>彩票兌獎所</h2><p>錢包 <span><b id="shop-tickets">0</b> 張</span></p></header>
+    <div id="shop-items"></div>
+    <p class="note">只換外觀，不影響輸贏。彩票存在這台裝置的瀏覽器裡。</p>
+  </section>
+  <section id="dex" class="book" hidden>
+    <header><button type="button" class="back" aria-label="返回">‹</button><h2>殭屍圖鑑</h2><p>已發現 <b id="dex-count">0</b></p></header>
+    <div class="spread">
+      <article id="dex-page" aria-live="polite">
+        <div id="dex-looks"></div>
+        <div><h3 id="dex-name"></h3><p id="dex-facts"></p><p id="dex-text"></p></div>
+      </article>
+      <div id="dex-list"></div>
+    </div>
   </section>
   <section id="result" hidden>
     <h2 id="result-title">收攤結算</h2>
     <p class="score"><b id="result-tickets">0</b> 張彩票</p>
     <p id="result-best"></p>
+    <p id="result-extra"></p>
     <ul id="result-list"></ul>
     <div class="actions">
       <button class="go" id="again" type="button">再玩一局</button>
       <button class="go plain" id="switch" type="button">換場景</button>
+      <button class="go plain" id="result-shop" type="button">兌獎所</button>
     </div>
   </section>
 </div>

@@ -1,6 +1,6 @@
 /** 音效全部即時合成，不需要音檔。瀏覽器規定要在點擊後才能出聲，所以由 unlock 建立。 */
 export type SoundName =
-  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework' | 'cracker' | 'sky' | 'shock' | 'trainIn' | 'trainOpen' | 'trainOut' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record';
+  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework' | 'cracker' | 'sky' | 'shock' | 'trainIn' | 'trainOpen' | 'trainOut' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record' | 'combo' | 'comboLost' | 'offer' | 'perk' | 'buy';
 
 const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25, tap: 0.04, shock: 0.12, cracker: 0.06 };
 
@@ -80,6 +80,11 @@ export class Sound {
       case 'coin': this.tone('square', 988, 988, 0.07, 0.12); this.tone('square', 1319, 1319, 0.22, 0.12, 0.07); break;
       case 'ammo': [523, 659, 784].forEach((f, i) => this.tone('triangle', f, f, 0.1, 0.2, i * 0.05)); break;
       case 'weapon': [392, 523, 659, 784, 1047].forEach((f, i) => this.tone('sawtooth', f, f, 0.14, 0.13, i * 0.07)); break;
+      case 'combo': [784, 1047, 1397].forEach((f, i) => this.tone('square', f, f * 1.02, 0.09, 0.1, i * 0.05)); break;
+      case 'comboLost': this.tone('triangle', 330, 165, 0.2, 0.16); break;
+      case 'offer': [523, 659, 784, 1047].forEach((f, i) => this.tone('triangle', f, f, 0.14, 0.18, i * 0.09)); this.hiss(0.3, 6000, 2400, 0.1); break;
+      case 'perk': [784, 1175, 1568].forEach((f, i) => this.tone('square', f, f, 0.12, 0.11, i * 0.07)); break;
+      case 'buy': [988, 1319, 1568, 2093].forEach((f, i) => this.tone('triangle', f, f, 0.18, 0.2, i * 0.07)); this.hiss(0.2, 7000, 3000, 0.12); break;
       case 'over': [659, 523, 440, 523].forEach((f, i) => this.tone('triangle', f, f, 0.24, 0.2, i * 0.15)); break;
       case 'record': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone('square', f, f, 0.18, 0.1, i * 0.12)); break;
     }
