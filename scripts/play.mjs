@@ -1,5 +1,5 @@
 // 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules]
-// 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準
+// 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準。cards 和 station 很看時間，要單獨跑
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const { chromium, devices } = createRequire('/')('playwright');
