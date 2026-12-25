@@ -1,5 +1,5 @@
 // 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules|feel]
-// 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準。cards 和 station 很看時間，要單獨跑
+// 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準。cards 和 station 很看時間，要單獨跑；harbor 和 hill 各開三四頁，不要一起跑
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const { chromium, devices } = createRequire('/')('playwright');
@@ -458,7 +458,7 @@ async function hill(name, options) {
   check(`${name}：天燈齊放`, sky.got === sky.want && sky.train === '', `${sky.got.split(',').length} 盞`);
 
   // 煙火砲：對著人多的地方打，一發傷到好幾隻
-  await page.evaluate(() => { const g = window.app.game; g.giveWeapon(g.players[0], 'firework'); window.most = 0; const { sparkle } = g; g.sparkle = function (player, at, hit) { const caught = sparkle.call(this, player, at, hit); window.most = Math.max(window.most, caught.length + (hit ? 1 : 0)); return caught; }; });
+  await page.evaluate(() => { const g = window.app.game; g.giveWeapon(g.players[0], 'firework'); window.most = 0; const { sparkle } = g; g.sparkle = function (...args) { const caught = sparkle.apply(this, args); window.most = Math.max(window.most, caught.length + (args[2] ? 1 : 0)); return caught; }; });
   // 在街道中央按下；怪可能剛好在投幣鈕底下
   await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2);
   await page.mouse.down();
