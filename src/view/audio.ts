@@ -1,6 +1,6 @@
 /** 音效全部即時合成，不需要音檔。瀏覽器規定要在點擊後才能出聲，所以由 unlock 建立。 */
 export type SoundName =
-  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework' | 'cracker' | 'sky' | 'shock' | 'trainIn' | 'trainOpen' | 'trainOut' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record' | 'combo' | 'comboLost' | 'offer' | 'perk' | 'buy';
+  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework' | 'cracker' | 'sky' | 'shock' | 'trainIn' | 'trainOpen' | 'trainOut' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record' | 'combo' | 'comboLost' | 'offer' | 'perk' | 'buy' | 'feat';
 
 const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25, tap: 0.04, shock: 0.12, cracker: 0.06 };
 
@@ -85,6 +85,7 @@ export class Sound {
       case 'offer': [523, 659, 784, 1047].forEach((f, i) => this.tone('triangle', f, f, 0.14, 0.18, i * 0.09)); this.hiss(0.3, 6000, 2400, 0.1); break;
       case 'perk': [784, 1175, 1568].forEach((f, i) => this.tone('square', f, f, 0.12, 0.11, i * 0.07)); break;
       case 'buy': [988, 1319, 1568, 2093].forEach((f, i) => this.tone('triangle', f, f, 0.18, 0.2, i * 0.07)); this.hiss(0.2, 7000, 3000, 0.12); break;
+      case 'feat': [659, 880, 1109, 1319].forEach((f, i) => this.tone('triangle', f, f, 0.2, 0.18, i * 0.08)); break;
       case 'over': [659, 523, 440, 523].forEach((f, i) => this.tone('triangle', f, f, 0.24, 0.2, i * 0.15)); break;
       case 'record': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone('square', f, f, 0.18, 0.1, i * 0.12)); break;
     }

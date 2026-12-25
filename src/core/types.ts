@@ -75,7 +75,8 @@ export type GameEvent =
   | { type: 'freeze'; player: number; at: Spot; ids: number[] }
   | { type: 'shock'; player: number; id: number; to: (Spot & { id: number })[] }
   | { type: 'train'; stage: TrainStage }
-  | ({ type: 'kill'; player: number; id: number; kind: MonsterKind; tickets: number } & Spot)
+  /** rocket：被導彈，或導彈引爆的爆炸打倒 */
+  | ({ type: 'kill'; player: number; id: number; kind: MonsterKind; tickets: number; rocket?: true } & Spot)
   /** small：天燈和鞭炮的爆炸比瓦斯桶小，值是半徑 */
   | ({ type: 'explode'; small?: number } & Spot)
   | ({ type: 'fall'; seconds: number; ground: number } & Spot)

@@ -109,6 +109,8 @@ export const CONFIG = {
     ice: { rate: 3, bullets: [0], damage: 2 },
     firework: { rate: 3, bullets: [0], damage: 2 },
   } as Record<WeaponKind, WeaponSpec>,
+  /** 整局固定用這一種武器，每日挑戰才有；空投和箱子只補子彈 */
+  only: undefined as SpecialWeapon | undefined,
   /** 強力武器的持續秒數與附贈子彈；guns 是抽獎箱，放兩份就有兩倍機會 */
   special: {
     seconds: 8, ammo: { gatling: 15, shotgun: 10, lightning: 10, ice: 10, firework: 10 } as Record<SpecialWeapon, number>,
@@ -180,6 +182,8 @@ export const CONFIG = {
   perks: {
     cards: ['ammo', 'pierce', 'chain', 'long', 'charge', 'blast', 'steady', 'share'] as PerkId[],
     choices: 3, delay: 0.7, guard: 0.6,
+    /** 一開局先選幾張，每日挑戰才有 */
+    opening: 0,
     /** 立刻多幾發子彈 */
     ammo: { max: 2, bullets: 12 },
     /** 普通槍打中後，再打中後面幾隻 */

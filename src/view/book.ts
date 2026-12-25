@@ -68,7 +68,10 @@ export class Book {
 
   shop(fresh = true): void {
     const { profile } = this;
-    if (fresh) this.asking = undefined;
+    if (fresh) {
+      this.asking = undefined;
+      $('shop-note').textContent = '只換外觀，不影響輸贏。彩票存在這台裝置的瀏覽器裡。';
+    }
     $('shop-tickets').textContent = amount(profile.tickets);
     for (const item of SHOP) {
       const el = $(item.id) as HTMLButtonElement;

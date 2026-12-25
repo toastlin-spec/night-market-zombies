@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "balance": "vite-node sim/balance.ts",
+    "daily": "vite-node sim/daily.ts",
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {

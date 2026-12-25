@@ -6,6 +6,7 @@ import { beat, buy, owns, readProfile, wear } from '../src/profile';
 
 const item = (id: string): Item => SHOP.find((i) => i.id === id)!;
 const CLASSIC = { turret: 'turret-classic', reticle: 'reticle-classic', outfit: 'outfit-classic' };
+const EMPTY = { tickets: 0, owned: [], worn: CLASSIC, beaten: {}, places: [], stats: {}, feats: [], daily: { day: '', best: 0, done: false }, stamps: 0 };
 
 describe('兌獎所', () => {
   it('每一類都有一款免費的原廠款，編號不重複', () => {
@@ -43,12 +44,29 @@ describe('存檔', () => {
 
   it.each([['空字串', ''], ['不是 JSON', '{oops'], ['數字', '5'], ['陣列', '[1,2]'], ['欄位都不對', '{"tickets":"9","owned":3,"worn":null,"beaten":[1]}'], ['負數與無限大', '{"tickets":-5,"beaten":{"crab":-1,"fat":1e999}}']])('%s：照樣能玩', (_, raw) => {
     const p = readProfile(raw);
-    expect(p).toEqual({ tickets: 0, owned: [], worn: CLASSIC, beaten: {} });
+    expect(p).toEqual(EMPTY);
   });
 
   it('不認得的商品和怪會略過；穿著沒買的就換回原廠款', () => {
     const p = readProfile('{"tickets":12.7,"owned":["turret-lantern","turret-classic","hack"],"worn":{"turret":"turret-gold","reticle":"nope"},"beaten":{"crab":3,"dino":4}}');
-    expect(p).toEqual({ tickets: 12, owned: ['turret-lantern'], worn: CLASSIC, beaten: { crab: 3 } });
+    expect(p).toEqual({ ...EMPTY, tickets: 12, owned: ['turret-lantern'], beaten: { crab: 3 } });
+  });
+});
+
+describe('第八階段加的存檔', () => {
+  it('第七階段的存檔照樣能讀，新的部分從零開始；以前玩過的場景算進去', () => {
+    const old = { tickets: 700, owned: ['turret-lantern'], worn: { ...CLASSIC, turret: 'turret-lantern' }, beaten: { office: 12 } };
+    expect(readProfile(JSON.stringify(old), 0, ['street', 'hill'])).toEqual({
+      ...EMPTY, ...old, places: ['street', 'hill'],
+    });
+  });
+
+  it('新的部分壞掉也打得開，亂填的數字和名稱會略過', () => {
+    for (const bad of [null, 5, 'x', [], {}]) {
+      expect(readProfile(JSON.stringify({ places: bad, stats: bad, feats: bad, daily: bad, stamps: bad }))).toEqual({ ...EMPTY, stamps: bad === 5 ? 5 : 0 });
+    }
+    const odd = readProfile(JSON.stringify({ places: ['moon', 'hill'], stats: { combo: -3, rocket: 'a', round: 12, x: 5 }, feats: ['nope', 'dex', 'dex'], daily: { day: '2026-12-25', best: 'x', done: 'yes' }, stamps: 7 }));
+    expect(odd).toEqual({ ...EMPTY, places: ['hill'], stats: { round: 12 }, feats: ['dex'], daily: { day: '2026-12-25', best: 0, done: false }, stamps: 0 });
   });
 });
 

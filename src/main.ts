@@ -1,12 +1,16 @@
 import * as Phaser from 'phaser';
 import { CONFIG, SCENES, type SceneId } from './config';
-import type { DexId } from './config/dex';
+import { DAILY, dailyOf, RULES, type Daily } from './config/daily';
+import { PLACES as PLACE_NAMES, type DexId } from './config/dex';
+import { FEATS, type FeatId } from './config/feats';
 import { Game, TICKS_PER_SECOND } from './core/game';
 import type { GameEvent, PlayerInput } from './core/types';
-import { beat, readProfile, type Profile } from './profile';
+import { Feats } from './feats';
+import { beat, claim, finishDaily, readProfile, type Profile } from './profile';
 import { Controls } from './input/controls';
 import { load, save } from './storage';
 import { Sound } from './view/audio';
+import { boardEntries, dayOf, featNames, showDaily, showFeats } from './view/board';
 import { amount, Book } from './view/book';
 import { $, Hud, type Tally } from './view/hud';
 import { layoutFor, toAim } from './view/layout';
@@ -22,7 +26,9 @@ const STEP = 1000 / TICKS_PER_SECOND;
 const MAX_STEPS = 6;
 const MAX_PIXELS = 2_600_000;
 
-type Mode = 'title' | 'playing' | 'paused' | 'result' | 'shop' | 'dex';
+type Page = 'shop' | 'dex' | 'daily' | 'feats';
+type Mode = 'title' | 'playing' | 'paused' | 'result' | Page;
+const BOOKS: Page[] = ['shop', 'dex', 'daily', 'feats'];
 const newTally = () => Object.fromEntries([...Object.keys(CONFIG.monsters), 'crate'].map((kind) => [kind, 0])) as Tally;
 
 const PLACES = Object.keys(SCENES) as SceneId[];
@@ -39,12 +45,19 @@ class App {
   private tally = newTally();
   private readonly best = Object.fromEntries(PLACES.map((id) => [id, Number(load(BEST_KEYS[id])) || 0])) as Record<SceneId, number>;
   /** 沒有存檔時，把以前的最佳紀錄加起來當開戶禮 */
-  private readonly profile: Profile = readProfile(load('profile'), PLACES.reduce((sum, id) => sum + this.best[id], 0));
+  private readonly profile: Profile = readProfile(load('profile'), PLACES.reduce((sum, id) => sum + this.best[id], 0), PLACES.filter((id) => this.best[id] > 0));
   /** 這一局第一次打倒的怪 */
   private fresh = new Set<string>();
+  private readonly feats = new Feats(this.profile);
+  /** 這一局達成的成就，以及達成了還沒去成就頁看過的 */
+  private won: FeatId[] = [];
+  private readonly unseen = new Set<FeatId>();
+  /** 正在玩或剛看過的每日挑戰；一般場景是 undefined */
+  private today: Daily | undefined;
+  private reached = false;
   /** 選了第幾張強化，下一格交給規則 */
   private pick: number | undefined;
-  /** 從哪裡打開兌獎所或圖鑑，返回時回去 */
+  /** 從哪裡打開兌獎所這幾頁，返回時回去 */
   private from: 'title' | 'result' = 'title';
   private readonly book: Book;
   private readonly controls = new Controls();
@@ -52,18 +65,19 @@ class App {
   private readonly sound = new Sound(load('muted') === '1');
 
   constructor(private readonly scene: StreetScene, private readonly phaser: Phaser.Game, rocket: HTMLCanvasElement) {
-    this.book = new Book(this.profile, rocket, (bought) => { this.dress(); this.keep(); this.sound.unlock(); this.sound.play(bought ? 'buy' : 'ammo'); });
+    this.book = new Book(this.profile, rocket, (bought) => this.traded(bought));
     this.dress();
     this.controls.bind($('stage'));
     scene.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     scene.onShake = (x, y) => { $('stage').style.transform = x || y ? `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` : ''; };
     scene.onFrame = (delta) => this.frame(delta);
 
-    for (const id of PLACES) $(`go-${id}`).addEventListener('click', () => { this.travel(id); this.start(); });
-    $('switch').addEventListener('click', () => this.show('title'));
+    for (const id of PLACES) $(`go-${id}`).addEventListener('click', () => { this.today = undefined; this.travel(id); this.start(); });
+    $('daily-go').addEventListener('click', () => { this.today = dailyOf(dayOf()); this.travel(this.today.place, false); this.start(); });
+    $('switch').addEventListener('click', () => { this.today = undefined; this.show('title'); });
     $('again').addEventListener('click', () => this.start());
     for (const id of ['open-shop', 'result-shop']) $(id).addEventListener('click', () => this.read('shop'));
-    $('open-dex').addEventListener('click', () => this.read('dex'));
+    for (const id of ['dex', 'daily', 'feats'] as const) $(`open-${id}`).addEventListener('click', () => this.read(id));
     for (const el of document.querySelectorAll('.back')) el.addEventListener('click', () => this.show(this.from));
     // 和投幣一樣，另一手按著時不會有 click，所以用 pointerdown；鍵盤觸發的 click detail 是 0
     const choose = (e: Event) => { const card = (e.target as HTMLElement).closest<HTMLElement>('[data-pick]'); if (card) this.pick = Number(card.dataset.pick); };
@@ -81,6 +95,10 @@ class App {
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); });
     addEventListener('resize', () => this.resize());
 
+    // 舊存檔可能已經符合一些成就
+    this.award(claim(this.profile));
+    if (this.unseen.size) this.keep();
+    boardEntries(this.profile, this.unseen);
     this.showMute();
     this.hud.best(this.best, this.place);
     this.travel(PLACES.find((id) => id === load('place')) ?? 'street');
@@ -93,23 +111,32 @@ class App {
     return new Game({ seed: Date.now(), config: SCENES[this.place] });
   }
 
-  /** 換到另一個場景：背景、怪物的畫法和紀錄一起換 */
-  private travel(to: SceneId): void {
+  /** 換到另一個場景：背景、怪物的畫法和紀錄一起換。每日挑戰不記成常去的場景 */
+  private travel(to: SceneId, remember = true): void {
+    if (remember) save('place', to);
     if (to === this.place) return;
     this.place = to;
     $('street').innerHTML = BACKDROPS[to]();
     this.scene.travel(to);
     this.game = this.backdrop();
     this.hud.best(this.best, to);
-    save('place', to);
   }
 
   private start(): void {
     this.sound.unlock();
     this.scene.clear();
-    const config = SCENES[this.place];
-    this.game = new Game({ seed: Date.now(), config, allies: config.ally.seats.length });
+    const { today } = this;
+    const { config, seed, allies } = today ?? { config: SCENES[this.place], seed: Date.now(), allies: SCENES[this.place].ally.seats.length };
+    this.game = new Game({ seed, config, allies, fair: !!today });
+    this.feats.reset();
+    this.won = [];
+    this.reached = false;
     this.hud.reset();
+    this.hud.allies(allies);
+    if (today) {
+      this.hud.goal(today.goal);
+      this.hud.note(`${RULES[today.rule].name}！拿到 ${today.goal} 張就達標`, 3);
+    } else this.hud.best(this.best, this.place);
     this.game.drainEvents();
     this.lag = 0;
     this.hasFired = false;
@@ -140,21 +167,60 @@ class App {
 
   private finish(): void {
     const { ledger: { tickets }, combo } = this.game.players[0]!;
-    const { place, best, profile } = this;
+    const { place, profile, today } = this;
     profile.tickets += tickets;
+    if (!profile.places.includes(place)) profile.places.push(place);
+    const { title, proud, note } = today ? this.settle(today, tickets) : this.record(place, tickets);
+    this.award(claim(profile));
     this.keep();
-    const record = tickets > best[place];
-    if (record) {
-      best[place] = tickets;
-      save(BEST_KEYS[place], String(tickets));
-    }
-    this.hud.best(best, place);
-    this.hud.result(place, tickets, best[place], record, this.tally, `錢包共 ${amount(profile.tickets)} 張　最長連擊 ${combo.best}`, this.fresh);
-    this.sound.play(record ? 'record' : 'over');
+    this.hud.result({
+      place, title, proud, tickets, note, extra: `錢包共 ${amount(profile.tickets)} 張　最長連擊 ${combo.best}`,
+      feats: this.won.length ? featNames(this.won) : '', tally: this.tally, fresh: this.fresh,
+    });
+    this.sound.play(proud ? 'record' : 'over');
     this.controls.release();
     this.scene.clear();
     this.game = this.backdrop();
     this.show('result');
+  }
+
+  private record(place: SceneId, tickets: number): { title: string; proud: boolean; note: string } {
+    const { best } = this;
+    const proud = tickets > best[place];
+    if (proud) {
+      best[place] = tickets;
+      save(BEST_KEYS[place], String(tickets));
+    }
+    this.hud.best(best, place);
+    return { title: proud ? '新紀錄！' : '收攤結算', proud, note: proud ? `這是你在${PLACE_NAMES[place]}最好的一局` : `${PLACE_NAMES[place]}最佳紀錄 ${best[place]} 張` };
+  }
+
+  /** 每日挑戰的結算；不影響場景的最佳紀錄 */
+  private settle(today: Daily, tickets: number): { title: string; proud: boolean; note: string } {
+    const { profile } = this;
+    const { reward, full } = finishDaily(profile, today, tickets);
+    const passed = tickets >= today.goal;
+    const note = full ? `集滿一張集點卡，送 ${reward} 張！` : reward ? `送 ${reward} 張，集點卡 ${profile.stamps} / ${DAILY.stamps}` : passed ? `今天領過獎了，最多 ${amount(profile.daily.best)} 張` : `達標要 ${amount(today.goal)} 張，今天最多 ${amount(profile.daily.best)} 張`;
+    return { title: passed ? '每日挑戰達標！' : '每日挑戰，差一點！', proud: passed, note };
+  }
+
+  /** 剛達成的成就 */
+  private award(won: FeatId[]): void {
+    for (const id of won) {
+      this.won.push(id);
+      this.unseen.add(id);
+    }
+  }
+
+  /** 在兌獎所兌換或換裝之後 */
+  private traded(bought: boolean): void {
+    this.dress();
+    const won = claim(this.profile);
+    this.award(won);
+    this.keep();
+    this.sound.unlock();
+    this.sound.play(won.length ? 'feat' : bought ? 'buy' : 'ammo');
+    if (won.length) $('shop-note').textContent = featNames(won);
   }
 
   /** 換上兌獎所選的外觀 */
@@ -168,9 +234,13 @@ class App {
     save('profile', JSON.stringify(this.profile));
   }
 
-  private read(page: 'shop' | 'dex'): void {
+  private read(page: Page): void {
     this.from = this.mode === 'result' ? 'result' : 'title';
-    this.book[page]();
+    if (page === 'daily') showDaily(this.profile);
+    else if (page === 'feats') {
+      showFeats(this.profile, this.unseen);
+      this.unseen.clear();
+    } else this.book[page]();
     this.show(page);
     $('menu').scrollTop = 0;
   }
@@ -184,10 +254,12 @@ class App {
     $('title').hidden = mode !== 'title';
     $('paused').hidden = mode !== 'paused';
     $('result').hidden = mode !== 'result';
-    $('shop').hidden = mode !== 'shop';
-    $('dex').hidden = mode !== 'dex';
-    if (mode === 'title') this.book.entries();
-    const first = { title: `#go-${this.place}`, paused: '#resume', result: '#again', shop: '#shop .back', dex: '#dex .back' };
+    for (const id of BOOKS) $(id).hidden = mode !== id;
+    if (mode === 'title') {
+      this.book.entries();
+      boardEntries(this.profile, this.unseen);
+    }
+    const first = { title: `#go-${this.place}`, paused: '#resume', result: '#again', shop: '#shop .back', dex: '#dex .back', daily: '#daily-go', feats: '#feats .back' };
     if (playing) this.placeGoals();
     else document.querySelector<HTMLElement>(first[mode as keyof typeof first])!.focus({ preventScroll: true });
   }
@@ -267,12 +339,26 @@ class App {
           sound.play('offer');
           (document.activeElement as HTMLElement | null)?.blur();
           break;
-        case 'perk': sound.play('perk'); this.hud.chose(e.perk, e.level, this.game.time); break;
+        case 'perk': sound.play('perk'); this.hud.chose(e.perk, e.level); break;
         case 'treat': sound.play('ammo'); break;
         case 'over': over = true; break;
       }
     }
+    this.meetFeats(events);
     if (over) this.finish();
+  }
+
+  private meetFeats(events: readonly GameEvent[]): void {
+    const { today, game, sound, hud } = this;
+    const won = this.feats.watch(events, game);
+    this.award(won);
+    for (const id of won) hud.note(`成就達成：${FEATS[id].name}　＋${FEATS[id].reward} 張`);
+    if (won.length) sound.play('feat');
+    if (!today || this.reached || game.players[0]!.ledger.tickets < today.goal) return;
+    this.reached = true;
+    hud.goal(today.goal, true);
+    hud.note('達標了！繼續衝高分');
+    sound.play('feat');
   }
 
   /** 圖鑑記一筆 */
@@ -293,7 +379,7 @@ class App {
     if (e.code === 'KeyP' || e.code === 'Escape') {
       if (this.mode === 'playing') this.pause();
       else if (this.mode === 'paused') this.resume();
-      else if (e.code === 'Escape' && (this.mode === 'shop' || this.mode === 'dex')) this.show(this.from);
+      else if (e.code === 'Escape' && BOOKS.some((id) => id === this.mode)) this.show(this.from);
     }
   }
 

@@ -75,7 +75,12 @@ export class Game {
   offer: Offer | undefined;
   time = 0;
 
+  /** 出怪用的亂數；以下幾組在一般場景都和它是同一組 */
   private readonly rng: Rng;
+  /** 箱子和空投 */
+  private readonly loot: Rng;
+  private readonly crowd: Rng;
+  private readonly looks: Rng;
   private events: GameEvent[] = [];
   private blasts: Blast[] = [];
   private queue: Waiting[] = [];
@@ -91,11 +96,14 @@ export class Game {
   /** 隊友合計打倒幾隻，請客用 */
   private helped = 0;
 
-  constructor(opts: { seed: number; config?: GameConfig; playerCount?: number; allies?: number }) {
+  /** fair：出怪、任務、箱子、魔王各用一組亂數。同樣的種子，不管怎麼玩，街上和車門各自出怪的順序都一樣，只有兩邊交錯的時間會變 */
+  constructor(opts: { seed: number; config?: GameConfig; playerCount?: number; allies?: number; fair?: boolean }) {
     this.config = opts.config ?? CONFIG;
     this.rng = createRng(opts.seed);
-    this.boss = createBoss(this.config, this.rng);
-    this.jackpot = new Jackpot(this.config, this.rng);
+    const stream = (salt: number): Rng => (opts.fair ? createRng(opts.seed ^ Math.imul(salt, 0x9e3779b1)) : this.rng);
+    [this.loot, this.crowd, this.looks] = [stream(1), stream(2), stream(3)];
+    this.boss = createBoss(this.config, stream(4));
+    this.jackpot = new Jackpot(this.config, stream(5));
     this.train = this.config.train && new Train(this.config.train, this.config.prefillSeconds);
     this.crateIn = this.rollCrateGap();
     this.airdropIn = this.config.airdrop.every;
@@ -108,13 +116,14 @@ export class Game {
     for (let index = 0; index < people + seats.length; index++) {
       const seat = seats[index - people];
       const player: Player = {
-        index, ally: seat && new Ally(this.config, seat, this.rng), aim: { u: 0, v: 100 }, ledger: new Ledger(), launcher: new Launcher(this.config), mission: new Mission(this.config, this.rng), combo: new Combo(this.config), perks: new Perks(this.config, deal),
-        weapon: 'pistol', weaponLeft: 0, weaponSeconds: this.config.special.seconds, static: 0, cooldown: 0, lock: 0, sinceShot: Infinity,
+        index, ally: seat && new Ally(this.config, seat, stream(10 + index)), aim: { u: 0, v: 100 }, ledger: new Ledger(), launcher: new Launcher(this.config), mission: new Mission(this.config, stream(20 + index)), combo: new Combo(this.config), perks: new Perks(this.config, deal),
+        weapon: seat ? 'pistol' : this.config.only ?? 'pistol', weaponLeft: 0, weaponSeconds: this.config.special.seconds, static: 0, cooldown: 0, lock: 0, sinceShot: Infinity,
       };
       this.players.push(player);
       if (seat) continue;
       player.ledger.add('coins', 'start', this.config.coins);
       this.insertCoin(player);
+      for (let i = 0; i < this.config.perks.opening; i++) this.picks.push(index);
     }
     this.humans = this.players.slice(0, people);
     for (let i = 0; i < this.config.prefillSeconds * TICKS_PER_SECOND; i++) {
@@ -175,12 +184,13 @@ export class Game {
     const spec = isMonster(kind) ? monsters[kind] : undefined;
     const body = spec ?? (air ? airdrop : crate);
     const half = air ? airdrop.halfWidth : street.halfWidth;
-    const lane = at.x ?? (this.rng() * 2 - 1) * half;
+    const rng = spec ? this.rng : this.loot;
+    const lane = at.x ?? (rng() * 2 - 1) * half;
     const sidle = spec?.sidle;
     const aside = at.from === 'side' || sidle !== undefined;
     const edge = Math.sign(lane || 1) * side.x;
     const size = spec?.grow?.[0] ?? 1;
-    const start = air ? airdrop.dist : aside ? side.minDist + this.rng() * (side.maxDist - side.minDist) : street.far;
+    const start = air ? airdrop.dist : aside ? side.minDist + rng() * (side.maxDist - side.minDist) : street.far;
     const target: Target = {
       id: this.nextId++,
       kind,
@@ -194,7 +204,7 @@ export class Game {
       speed: 'cross' in body ? (street.far - street.near) / body.cross : 0,
       ...(sidle !== undefined && { pace: sidle }),
       age: 0,
-      look: this.rng(),
+      look: this.looks(),
     };
     this.targets.push(target);
     this.events.push({ type: 'spawn', id: target.id, kind, x: target.x, y: target.y, dist: target.dist });
@@ -211,19 +221,19 @@ export class Game {
 
   giveWeapon(player: Player, weapon: SpecialWeapon): void {
     player.weapon = weapon;
-    player.weaponLeft = player.weaponSeconds;
+    player.weaponLeft = this.config.only ? 0 : player.weaponSeconds;
     player.cooldown = 0;
     player.ledger.add('ammo', weapon, this.config.special.ammo[weapon]);
     this.events.push({ type: 'weapon', player: player.index, weapon });
   }
 
   rollCrate(): CrateReward {
-    return this.rng() < this.config.crate.gunChance ? this.rollGun() : 'ammo';
+    return this.loot() < this.config.crate.gunChance ? this.rollGun() : 'ammo';
   }
 
   rollGun(): SpecialWeapon {
     const { guns } = this.config.special;
-    return guns[Math.floor(this.rng() * guns.length)]!;
+    return guns[Math.floor(this.loot() * guns.length)]!;
   }
 
   private insertCoin(player: Player): void {
@@ -257,14 +267,15 @@ export class Game {
     const size = (kind === 'crate' ? crate.group : monsters[kind].group) ?? 1;
     if (kind === 'crate') for (let i = 0; i < size; i++) this.crateIn += this.rollCrateGap();
     const open = routes.filter((r) => !r.door && r.kinds.includes(kind));
-    this.line(kind, size, open[Math.floor(this.rng() * open.length)]!, 0);
+    const rng = kind === 'crate' ? this.loot : this.rng;
+    this.line(kind, size, open[Math.floor(rng() * open.length)]!, 0, rng);
     this.spawnIn = spawn.every * size;
   }
 
   /** 排成一列，前後隔一個身體 */
-  private line(kind: MonsterKind | 'crate', size: number, route: Route, delay: number): void {
+  private line(kind: MonsterKind | 'crate', size: number, route: Route, delay: number, rng: Rng): void {
     const { w, pace } = kind === 'crate' ? this.config.crate : this.config.monsters[kind];
-    const t = this.rng();
+    const t = rng();
     for (let i = 0; i < size; i++) this.queue.push({ kind, route, t, left: delay + (i * w * 1.1) / pace! });
   }
 
@@ -276,7 +287,7 @@ export class Game {
       const { crowd } = this.train!.spec;
       for (const route of routes) {
         if (!route.door) continue;
-        for (let i = 0; i < crowd; i++) this.line(route.kinds[Math.floor(this.rng() * route.kinds.length)]!, 1, route, 0.4 + i * 0.9);
+        for (let i = 0; i < crowd; i++) this.line(route.kinds[Math.floor(this.crowd() * route.kinds.length)]!, 1, route, 0.4 + i * 0.9, this.crowd);
         this.spawnIn += crowd * this.config.spawn.every;
       }
     }
@@ -289,7 +300,7 @@ export class Game {
   }
 
   private rollCrateGap(): number {
-    return this.config.crate.every * (0.5 + this.rng());
+    return this.config.crate.every * (0.5 + this.loot());
   }
 
   private groundCount(): number {
@@ -496,7 +507,7 @@ export class Game {
 
   private updateWeapon(player: Player): void {
     // 沒子彈時倒數暫停，等玩家投幣
-    if (player.weapon === 'pistol' || player.ledger.ammo === 0) return;
+    if (player.weapon === 'pistol' || this.config.only || player.ledger.ammo === 0) return;
     player.weaponLeft -= DT;
     if (player.weaponLeft > 0) return;
     player.weapon = 'pistol';
@@ -638,7 +649,7 @@ export class Game {
     player.ledger.add('tickets', kind, worth);
     if (extra) player.ledger.add('tickets', 'combo', extra);
     if (tip) player.ledger.add('tickets', 'blast', tip);
-    this.events.push({ type: 'kill', player: player.index, id, kind, tickets, x, y, dist });
+    this.events.push({ type: 'kill', player: player.index, id, kind, tickets, x, y, dist, ...(byRocket && { rocket: true as const }) });
     if (!player.ally || this.fighting) this.jackpot.grow();
     if (target.stay !== undefined) {
       this.events.push({ type: 'boss', stage: 'broken' });

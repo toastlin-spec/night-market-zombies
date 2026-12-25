@@ -1,5 +1,5 @@
 import { CONFIG, SCENES, type BossKind, type MonsterKind, type PerkId, type SceneId } from '../config';
-import { DEX, PLACES } from '../config/dex';
+import { DEX } from '../config/dex';
 import type { Game } from '../core/game';
 import type { MissionItem } from '../core/mission';
 import type { Offer } from '../core/perks';
@@ -18,14 +18,30 @@ export type Tally = Record<MonsterKind | 'crate', number>;
 /** 連擊到幾發才顯示，免得一直閃 */
 const COMBO_FROM = 3;
 
+export interface Result {
+  place: SceneId;
+  title: string;
+  /** 標題用金色 */
+  proud: boolean;
+  tickets: number;
+  /** 最佳紀錄或達標那一行；extra 是錢包和連擊；feats 是這局達成的成就 */
+  note: string;
+  extra: string;
+  feats: string;
+  tally: Tally;
+  /** 這一局第一次打倒的怪 */
+  fresh: ReadonlySet<string>;
+}
+
 /** 計分板：只在數字改變時更新網頁元件。 */
 export class Hud {
   private shown: Record<string, string> = {};
   private items: MissionItem[] = [];
   /** 剛點亮燈籠時，提示要顯示到遊戲的第幾秒 */
   private lampUntil = 0;
-  private perkUntil = 0;
-  private perkNote = '';
+  /** 排隊等著顯示的短訊：強化的效果、達成的成就、每日挑戰的規則。left 是還要顯示幾秒 */
+  private notes: { text: string; left: number }[] = [];
+  private clock = 0;
   private offer: Offer | undefined;
 
   constructor() {
@@ -43,7 +59,10 @@ export class Hud {
     const { ammo, coins, tickets } = player.ledger;
     this.text('ammo-value', String(ammo));
     this.text('coin-value', String(coins));
-    if (this.text('ticket-value', String(tickets)) && tickets > 0) this.bump();
+    if (this.text('ticket-value', String(tickets))) {
+      $('tickets').classList.toggle('long', tickets >= 1000);
+      if (tickets > 0) this.bump();
+    }
     const low = ammo <= CONFIG.lowAmmo;
     if (this.changed('low', String(low))) $('ammo').classList.toggle('low', low);
     if (this.changed('call', String(low && coins > 0))) $('coin').classList.toggle('call', low && coins > 0);
@@ -51,7 +70,7 @@ export class Hud {
     const aim = holding ? '移到怪最多的地方，放開就發射！' : '按住瞄準，放開就發射！';
     const busy = game.boss.active || game.jackpot.active || !!game.offer;
     this.jackpot(game);
-    this.text('hint', busy ? '' : player.launcher.aiming ? aim : this.lamp(game) || this.perk(game) || this.seer(game) || this.sky(game) || this.hint(ammo, coins, hasFired));
+    this.text('hint', busy ? '' : player.launcher.aiming ? aim : this.lamp(game) || this.noted(game) || this.seer(game) || this.sky(game) || this.hint(ammo, coins, hasFired));
     this.mission(player.mission.items, player.mission.complete);
     this.text('mission-reward', `獎 ${player.mission.reward} 張`);
     this.special(game);
@@ -79,14 +98,24 @@ export class Hud {
     if (offer) $('offer-cards').innerHTML = cardsHtml(offer.cards, (id) => players[offer.player]!.perks.level(id));
   }
 
-  /** 剛選好時，用一行字說明效果 */
-  private perk({ time }: Game): string {
-    return time < this.perkUntil ? this.perkNote : '';
+  /** 輪到的那一則短訊；只有真的顯示出來的時間才算 */
+  private noted({ time }: Game): string {
+    const passed = Math.min(0.1, time - this.clock);
+    this.clock = time;
+    const [note] = this.notes;
+    if (!note) return '';
+    note.left -= passed;
+    if (note.left <= 0) this.notes.shift();
+    return note.text;
   }
 
-  chose(id: PerkId, level: number, time: number): void {
-    this.perkNote = `${perkName(id)}：${perkText(id, level)}`;
-    this.perkUntil = time + 2.2;
+  note(text: string, seconds = 2.4): void {
+    this.notes.push({ text, left: seconds });
+  }
+
+  /** 剛選好時，用一行字說明效果 */
+  chose(id: PerkId, level: number): void {
+    this.notes.unshift({ text: `${perkName(id)}：${perkText(id, level)}`, left: 2.2 });
     this.lampUntil = 0;
   }
 
@@ -139,7 +168,8 @@ export class Hud {
 
   reset(): void {
     this.lampUntil = 0;
-    this.perkUntil = 0;
+    this.notes = [];
+    this.clock = 0;
   }
 
   /** 魔王和射氣球共用的進度面板 */
@@ -157,7 +187,19 @@ export class Hud {
   }
 
   /** 計分板顯示目前場景的紀錄，選場景的卡片各自顯示 */
+  /** 每日挑戰沒有最佳紀錄，右上角改成達標張數 */
+  goal(tickets: number, done = false): void {
+    this.text('best-label', done ? '已達標' : '達標');
+    this.text('best-value', String(tickets));
+  }
+
+  /** 隊友放假時收起座位 */
+  allies(n: number): void {
+    $('seats').hidden = n === 0;
+  }
+
   best(bests: Record<SceneId, number>, place: SceneId): void {
+    this.text('best-label', '最佳紀錄');
     this.text('best-value', String(bests[place]));
     for (const id of Object.keys(bests) as SceneId[]) {
       const card = $(`go-${id}`);
@@ -166,13 +208,14 @@ export class Hud {
     }
   }
 
-  /** extra：錢包和連擊那一行；fresh：這一局第一次打倒的怪 */
-  result(place: SceneId, tickets: number, best: number, record: boolean, tally: Tally, extra: string, fresh: ReadonlySet<string>): void {
-    $('result').classList.toggle('record', record);
-    $('result-title').textContent = record ? '新紀錄！' : '收攤結算';
+  result({ place, title, proud, tickets, note, extra, feats, tally, fresh }: Result): void {
+    $('result').classList.toggle('record', proud);
+    $('result-title').textContent = title;
     $('result-tickets').textContent = String(tickets);
-    $('result-best').textContent = record ? `這是你在${PLACES[place]}最好的一局` : `${PLACES[place]}最佳紀錄 ${best} 張`;
+    $('result-best').textContent = note;
     $('result-extra').textContent = extra;
+    $('result-feats').hidden = !feats;
+    $('result-feats').textContent = feats;
     const { spawn, boss } = SCENES[place];
     // 算命仙走在街上，算在打倒的怪裡
     $('result-list').innerHTML = ([...Object.keys(spawn.weights), ...(boss.kind === 'seer' ? ['seer'] : []), 'crate'] as (MonsterKind | 'crate')[])

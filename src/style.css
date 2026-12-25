@@ -66,6 +66,7 @@ body {
 #ammo svg { height: 32px; flex: none; }
 #tickets { justify-content: flex-end; }
 #tickets svg { height: 26px; flex: none; }
+#tickets.long { gap: 6px; } #tickets.long b { font-size: .84em; }
 #ammo.low { border-color: var(--red); color: #ff9aa9; }
 #tickets.bump b { animation: bump .18s; }
 @keyframes bump { 40% { transform: scale(1.28); color: var(--yellow); } }
@@ -88,7 +89,7 @@ body {
 /* 連擊：放在子彈欄上方，手指和投幣鈕都不會擋到 */
 #combo { position: absolute; left: calc(50% - 214px); bottom: calc(76px + env(safe-area-inset-bottom)); width: 168px; display: grid; grid-template-columns: auto 1fr; align-items: end; column-gap: 8px; line-height: 1; text-shadow: 0 0 5px var(--ink), 0 2px 0 var(--ink), 2px 0 0 var(--ink), -2px 0 0 var(--ink); }
 #combo-times { font-size: 44px; color: var(--cream); }
-#combo[data-times="2"] #combo-times { color: var(--yellow); } #combo[data-times="3"] #combo-times { color: #ff8f5a; }
+#combo[data-times="2"] #combo-times { color: var(--yellow); } #combo[data-times="3"] #combo-times { color: #ff8f5a; } #combo[data-times="4"] #combo-times { color: #ff6b9a; }
 #combo > span { display: grid; gap: 3px; font-size: 19px; white-space: nowrap; padding-bottom: 4px; font-variant-numeric: tabular-nums; }
 #combo-guard { display: inline-grid; place-items: center; width: 24px; height: 24px; font-style: normal; font-size: 14px; color: var(--ink); background: #9dff8a; border-radius: 50%; text-shadow: none; }
 #combo .meter { grid-column: span 2; height: 9px; margin-top: 4px; background: var(--ink); border: 2px solid var(--cream); border-radius: 6px; overflow: hidden; }
@@ -144,13 +145,15 @@ body {
 .go:disabled { filter: grayscale(.7); cursor: progress; }
 button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 
-/* 選單下方的兩個入口 */
-.doors { display: flex; justify-content: center; gap: 14px; margin-top: 20px; }
-.doors button { font: inherit; display: flex; align-items: center; gap: 12px; padding: 9px 20px; color: var(--cream); background: #2a1850; border: 4px solid #7fe3ff; border-radius: 16px; cursor: pointer; white-space: nowrap; }
+/* 選單下方的入口 */
+.doors { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 22px; }
+.doors button { font: inherit; display: flex; justify-content: center; align-items: center; gap: 12px; padding: 9px 20px; color: var(--cream); background: #2a1850; border: 4px solid #7fe3ff; border-radius: 16px; cursor: pointer; white-space: nowrap; }
 .doors strong { font-size: 21px; } .doors span { font-size: 17px; color: var(--yellow); font-variant-numeric: tabular-nums; }
-#open-dex { border-color: #c79bff; }
+#open-dex { border-color: #c79bff; } #open-feats { border-color: #ff9d5a; }
 .doors .ready { box-shadow: 0 0 0 4px #ffd93b88; border-color: var(--yellow); }
 .doors button:hover { background: #3d2670; }
+.doors #open-daily { color: var(--ink); background: var(--yellow); border-color: var(--cream); } .doors #open-daily span { color: var(--ink); } .doors #open-daily:hover { filter: brightness(1.08); }
+.doors #open-daily.done { color: var(--cream); background: #1d3a34; border-color: #9dff8a; } .doors #open-daily.done span { color: #9dff8a; }
 
 /* 兌獎所和圖鑑 */
 #menu .book { width: min(980px, 100%); padding: 16px 20px 20px; background: var(--ink); border: 5px solid var(--cream); border-radius: 24px; }
@@ -183,13 +186,29 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 .locked svg image { filter: brightness(0) opacity(.6); }
 .cell.locked { background: #3a2f55; } #dex-page.locked #dex-looks { background: #4a3f63; border-radius: 14px; }
 
+/* 每日挑戰 */
+#menu #daily { width: min(680px, 100%); }
+#daily .ticket { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 20px; padding: 16px 20px; text-align: left; color: var(--ink); background: var(--cream); border-radius: 18px; }
+#daily-icon svg { display: block; width: 100%; height: 170px; } #daily-rule { font-size: 32px; line-height: 1.2; } #daily-text { font-size: 19px; margin: 4px 0 8px; } #daily-place, #daily-goal { font-size: 16px; } #daily-goal b { font-size: 24px; color: #d3204f; }
+.stamps { margin: 14px 0 16px; font-size: 15px; color: #cdbdf0; } .stamps ol { list-style: none; padding: 0; margin: 8px 0 0; display: flex; justify-content: center; gap: 10px; }
+.stamps li { width: 50px; height: 50px; font-size: 19px; line-height: 42px; color: #7c6c9e; border: 4px dashed #4a3f63; border-radius: 50%; }
+.stamps .on { color: #ff3d6e; border: 4px solid #ff3d6e; background: #ff3d6e22; transform: rotate(-12deg); }
+
+/* 成就 */
+#feats-list { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; text-align: left; }
+#feats-list li { position: relative; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 8px; padding: 7px 10px 7px 7px; background: #2a1850; border: 3px solid #4a3f63; border-radius: 14px; }
+#feats-list .done { border-color: #ffc53d; background: #3b2a45; }
+#feats-list strong { font-size: 17px; line-height: 1.25; } #feats-list p { font-size: 13px; line-height: 1.35; color: #cdbdf0; } #feats-list > li > span { text-align: right; font-size: 14px; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; } #feats-list small { display: block; font-size: 13px; color: var(--yellow); }
+#feats-list .meter { height: 7px; margin-top: 4px; background: var(--ink); border-radius: 4px; overflow: hidden; } #feats-list .meter i { display: block; height: 100%; background: #7fe3ff; transform-origin: left; } #feats-list .done .meter i { background: #ffc53d; }
+#feats-list .fresh::after, #result .fresh::after { content: '新'; position: absolute; right: -4px; top: -8px; width: 26px; height: 26px; font-size: 15px; line-height: 26px; text-align: center; color: #fff; background: #ff3d6e; border-radius: 50%; }
+
 #paused h2 { font-size: 44px; margin-bottom: 22px; }
 #result { background: var(--ink); border: 5px solid var(--cream); border-radius: 24px; padding: 24px 20px 30px; }
 #result h2 { font-size: 30px; }
 #result.record h2 { color: var(--yellow); }
 #paused-perks { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: -6px 0 22px; } #paused-perks li { display: flex; align-items: center; gap: 6px; padding: 5px 12px 5px 7px; font-size: 16px; background: var(--ink); border-radius: 12px; } #paused-perks svg { width: 30px; }
 #result-extra { font-size: 16px; color: #7fe3ff; font-variant-numeric: tabular-nums; }
-#result .fresh { position: relative; box-shadow: 0 0 0 3px #ff3d6e; } #result .fresh::after { content: '新'; position: absolute; right: -4px; top: -8px; width: 26px; height: 26px; font-size: 15px; line-height: 26px; color: #fff; background: #ff3d6e; border-radius: 50%; }
+#result .fresh { position: relative; box-shadow: 0 0 0 3px #ff3d6e; } #result-feats { font-size: 16px; color: var(--yellow); }
 .score { font-size: 24px; }
 .score b { font-size: 88px; line-height: 1.1; color: var(--yellow); font-variant-numeric: tabular-nums; }
 #result ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 14px 0 24px; }
@@ -238,30 +257,39 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   #result #again { flex-basis: 80%; }
   .book header { top: -12px; } #menu .book { padding: 12px 12px 16px; border-width: 4px; border-radius: 20px; } .book h2 { font-size: 23px; } .book header p { font-size: 14px; text-align: right; } .book header b { font-size: 19px; } .book .back { width: 42px; height: 42px; font-size: 29px; }
   #shop .row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .item { padding: 6px 2px; border-width: 3px; } .item .icon, .item canvas { height: 68px; } .item .icon svg { height: 40px; } .item strong { font-size: 16px; } .item .state { font-size: 13px; }
+  #daily .ticket { grid-template-columns: 104px 1fr; gap: 12px; padding: 12px; } #daily-icon svg { height: 120px; } #daily-rule { font-size: 25px; } #daily-text { font-size: 16px; margin: 2px 0 5px; } #daily-place, #daily-goal { font-size: 14px; } #daily-goal b { font-size: 20px; }
+  .stamps { margin: 10px 0 12px; font-size: 13px; } .stamps ol { gap: 5px; } .stamps li { width: 38px; height: 38px; font-size: 15px; line-height: 32px; border-width: 3px; }
+  #feats-list { grid-template-columns: 1fr; gap: 7px; }
   .spread { grid-template-columns: 1fr; gap: 10px; } #dex-page { grid-template-columns: 41% 1fr; align-items: center; gap: 12px; padding: 10px; min-height: 208px; } #dex-looks { height: 124px; gap: 2px; } #dex-name { font-size: 22px; } #dex-facts { font-size: 13px; } #dex-text { font-size: 15px; margin-top: 3px; min-height: 6em; }
   #dex-list { gap: 6px; } .cell { height: 70px; padding: 4px 1px; border-width: 2px; border-radius: 10px; }
 }
 @media (max-width: 560px) {
-  .doors { gap: 10px; margin-top: 18px; } .doors button { flex: 1; flex-direction: column; gap: 0; padding: 6px 8px; } .doors strong { font-size: 18px; } .doors span { font-size: 15px; }
+  .doors { gap: 9px; margin-top: 18px; } .doors button { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 0; padding: 5px 2px; } .doors strong { font-size: 16px; } .doors span { font-size: 14px; }
+  .doors #open-daily { flex: 1 0 100%; flex-direction: row; gap: 12px; padding: 8px 10px; } #open-daily strong { font-size: 19px; } .doors #open-daily span { font-size: 16px; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; } .card { padding: 8px 2px 10px; border-width: 4px; border-radius: 16px; } .card .icon { height: 92px; } .card strong { font-size: 23px; } .card small { font-size: 13px; } .card .record { font-size: 14px; }
   #result li small { font-size: 12px; white-space: nowrap; }
   .card.new::after { top: -16px; right: -6px; width: 34px; height: 34px; font-size: 19px; line-height: 28px; }
 }
 @media (min-width: 721px) and (max-width: 900px) and (min-height: 481px) {
+  #feats-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .spread { grid-template-columns: 1fr; } #dex-page { grid-template-columns: 300px 1fr; align-items: center; }
 }
 @media (max-width: 560px) and (max-height: 720px) {
-  #title h1 { font-size: 50px; } #title p { margin: 16px 0 12px; font-size: 18px; } .card .icon { height: 62px; } .doors { margin-top: 14px; }
+  #title h1 { font-size: 50px; } #title p { margin: 16px 0 12px; font-size: 18px; } .card .icon { height: 52px; } .card { padding: 6px 2px 7px; } .doors { margin-top: 14px; }
 }
 @media (max-width: 720px) and (max-height: 620px) {
-  #title p { margin: 12px 0 10px; } .cards { gap: 10px; } .card { padding: 5px 2px 6px; } .card .icon { height: 50px; } .doors { margin-top: 12px; } .doors button { padding: 3px 8px; } .doors strong { font-size: 17px; }
+  #title #tagline { display: none; } #title .cards { margin-top: 16px; gap: 9px; } .card { padding: 4px 2px 5px; } .card .icon { height: 46px; } .doors { margin-top: 12px; gap: 8px; } .doors button { padding: 2px; } .doors #open-daily { padding: 4px 8px; }
+  #result:has(#result-feats:not([hidden])) #result-extra { display: none; }
   #result { padding: 12px 14px 18px; } #result h2 { font-size: 24px; } .score b { font-size: 58px; } #result ul { gap: 5px; margin: 8px 0 14px; } #result li { font-size: 19px; } #result li svg { height: 50px; } #result:has(li:nth-child(6)) { padding: 8px 12px 14px; } #result ul:has(li:nth-child(6)) { margin: 6px 0 10px; } #result li:nth-child(n):has(~ li:nth-child(6)) svg, #result li:nth-child(n+6) svg { height: 42px; } #result .actions { gap: 10px; }
 }
 @media (max-height: 480px) {
   #combo { left: calc(50% - 166px); width: 128px; bottom: 57px; } #combo-times { font-size: 32px; } #combo > span { font-size: 15px; padding-bottom: 3px; }
   #offer { gap: 8px; padding: 8px; } #offer-title { font-size: 22px; } #offer .keys { display: none; } #offer-cards { gap: 10px; width: min(700px, 100%); } #hud .perk { min-height: 0; padding: 10px 10px 12px; gap: 3px; border-width: 4px; border-radius: 16px; }
   .perk .icon svg { width: 64px; height: 64px; } .perk strong { font-size: 21px; } .perk .text { font-size: 15px; }
-  .doors { margin-top: 12px; } .doors button { padding: 4px 16px; border-width: 3px; border-radius: 12px; } .doors strong { font-size: 17px; } .doors span { font-size: 15px; }
+  #menu #daily { width: min(640px, 100%); } #daily .ticket { grid-template-columns: 96px 1fr; padding: 8px 14px; } #daily-icon svg { height: 96px; } #daily-rule { font-size: 24px; } #daily-text { font-size: 16px; margin: 0 0 3px; } #daily-place, #daily-goal { display: inline-block; margin-right: 12px; font-size: 14px; } #daily-goal b { font-size: 19px; }
+  .stamps { margin: 7px 0 8px; font-size: 13px; } .stamps ol { margin-top: 5px; } .stamps li { width: 34px; height: 34px; font-size: 14px; line-height: 28px; border-width: 3px; } #daily .note { margin-top: 8px; font-size: 13px; }
+  #feats-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; } #result-feats { font-size: 15px; }
+  .doors { margin-top: 12px; gap: 10px; } .doors button { gap: 10px; padding: 4px 14px; border-width: 3px; border-radius: 12px; } .doors strong { font-size: 17px; } .doors span { font-size: 15px; }
   #menu .book { padding: 8px 14px 10px; border-width: 4px; border-radius: 18px; } .book header { top: -8px; margin-bottom: 6px; } .book h2 { font-size: 22px; } .book .back { width: 38px; height: 38px; font-size: 27px; padding-bottom: 4px; }
   #shop .row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; } .item { border-width: 3px; } .item .icon, .item canvas { height: 70px; } .item .icon svg { height: 44px; } .item strong { font-size: 16px; } .item .state { font-size: 14px; }
   .spread { grid-template-columns: 270px 1fr; gap: 10px; } #dex-page { grid-template-columns: 1fr; padding: 10px; gap: 6px; min-height: 0; } #dex-looks { height: 92px; } #dex-name { font-size: 21px; } #dex-facts { font-size: 13px; } #dex-text { font-size: 14px; margin-top: 2px; min-height: 4.5em; }
@@ -283,6 +311,15 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   #seats li { bottom: 8px; width: 68px; height: 44px; padding: 0 7px 0 3px; grid-template: auto / 28px 1fr; column-gap: 2px; align-items: center; border-width: 2px; }
   #seats .face { grid-row: auto; } #seats .face svg { width: 28px; } #seats small { display: none; } #seats b { font-size: 18px; }
   #seats li:nth-child(1) { right: calc(50% + 246px); } #seats li:nth-child(2) { right: calc(50% + 172px); } #seats li:nth-child(3) { left: calc(50% + 172px); }
+}
+/* 四個入口排成一列，字分兩行才放得下 */
+@media (min-width: 561px) and (max-width: 800px) {
+  .doors { flex-wrap: nowrap; } .doors button { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 0; padding: 4px; } .doors strong { font-size: 17px; line-height: 1.3; } .doors span { font-size: 15px; line-height: 1.3; }
+}
+@media (max-height: 340px) { .card .icon { height: 56px; } }
+@media (max-width: 350px) {
+  .stamps ol { gap: 3px; } .stamps li { width: 32px; height: 32px; line-height: 26px; }
+  #jackpot { padding: 0 5px; gap: 3px; } #jackpot b { min-width: 0; } #lamps { gap: 2px; } #lamps i { width: 10px; } #seats li { gap: 1px; padding: 0 4px 0 2px; }
 }
 @media (max-height: 480px) and (max-width: 744px) { #seats { top: calc(74px + env(safe-area-inset-top)); flex-direction: column; } }
 @media (prefers-reduced-motion: reduce) { .perk, #offer { animation: none; } #lamps i.lit { animation: none; } #coin.call, #tickets.bump b, #special-title, #mission.done { animation: none; } #coin.call { box-shadow: 0 0 0 8px var(--yellow); } }

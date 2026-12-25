@@ -276,6 +276,7 @@ export async function createArt(): Promise<Art> {
   art.set('pop-ammo', label('+5 發', 60, '#ffc53d'));
   art.set('combo-2', label('連擊 ×2', 88, '#ffd93b'));
   art.set('combo-3', label('連擊 ×3', 104, '#ff8f5a'));
+  art.set('combo-4', label('連擊 ×4', 116, '#ff6b9a'));
   art.set('combo-lost', label('斷了', 72, '#cdbdf0'));
   art.set('pop-gatling', label('機關槍！', 104, '#ffd93b'));
   art.set('pop-shotgun', label('散彈槍！', 104, '#ff9d5a'));
