@@ -58,21 +58,21 @@ export class TeaBoss extends Boss {
   readonly need = this.config.boss.breakHits;
   protected readonly seconds = this.config.boss.tapSeconds;
   protected readonly bonus = this.config.boss.breakBonus;
-  private held = 0;
+  /** 每位玩家各按住了幾秒 */
+  private held: number[] = [];
 
   override begin(): void {
     super.begin();
-    this.held = 0;
+    this.held = [];
   }
 
   /** 這一格打中幾下：點擊每次一下，按住不放另外慢慢累積。 */
-  strikes(input: PlayerInput | undefined, dt: number): number {
+  strikes(input: PlayerInput | undefined, dt: number, player = 0): number {
     const taps = input?.taps ?? 0;
-    if (taps > 0 || !input?.trigger) this.held = 0;
-    else this.held += dt;
-    if (this.held < 1 / this.config.boss.holdRate - 1e-9) return taps;
-    this.held = 0;
-    return taps + 1;
+    const held = taps > 0 || !input?.trigger ? 0 : (this.held[player] ?? 0) + dt;
+    const full = held >= 1 / this.config.boss.holdRate - 1e-9;
+    this.held[player] = full ? 0 : held;
+    return taps + Number(full);
   }
 
   protected prize(): number {

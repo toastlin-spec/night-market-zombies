@@ -23,7 +23,8 @@ export class Bot {
   private readonly rng: Rng;
   private aim: Aim = MISS;
 
-  constructor(seed: number, private readonly accuracy: number, private readonly likes?: PerkId) {
+  /** side：雙人時各顧一邊，-1 是左、1 是右 */
+  constructor(seed: number, private readonly accuracy: number, private readonly likes?: PerkId, private readonly side?: number) {
     this.rng = createRng(seed);
   }
 
@@ -85,7 +86,8 @@ export class Bot {
     let score = -Infinity;
     for (const t of targets) {
       // 空投優先，其次是算命仙和箱子，再來挑近的
-      const s = (t.kind === 'airdrop' ? 100 : t.stay !== undefined ? 50 : t.kind === 'crate' ? 1 : 0) - t.dist;
+      const away = this.side === undefined ? 0 : Math.abs(t.x / config.street.halfWidth - this.side) * 0.6;
+      const s = (t.kind === 'airdrop' ? 100 : t.stay !== undefined ? 50 : t.kind === 'crate' ? 1 : 0) - t.dist - away;
       if (s > score) [best, score] = [t, s];
     }
     if (!best || (FAST.has(best.kind) && this.rng() >= FAST_EASE)) return MISS;

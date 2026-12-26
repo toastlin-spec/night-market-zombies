@@ -186,6 +186,8 @@ export const CONFIG = {
   /** 大獎挑戰。pause 是三盞全亮後隔多久開始；氣球座標在準星平面上（畫面高 720 時的像素），sway 是左右移動的幅度 */
   jackpot: {
     start: 100, max: 300, lamps: 3, rocketKills: 6,
+    /** 整面氣球要射破幾輪；還有下一輪時，全破就馬上補滿 */
+    boards: 1,
     pause: 1, enterSeconds: 1.5, seconds: 10, restSeconds: 0.5, rate: 4,
     perRow: 8, spacing: 74,
     rows: [{ y: 204, r: 33, sway: 0 }, { y: 98, r: 27, sway: 0 }, { y: 2, r: 20, sway: 28 }],

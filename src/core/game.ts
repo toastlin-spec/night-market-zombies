@@ -262,9 +262,25 @@ export class Game {
   }
 
   private insertCoin(player: Player): void {
-    if (!player.ledger.spend('coins', 'insert', 1)) return;
+    if (!player.ledger.spend('coins', 'insert', 1) && !this.borrow(player)) return;
     player.ledger.add('ammo', 'coin', this.config.shotsPerCoin);
     this.events.push({ type: 'coin', player: player.index });
+  }
+
+  /** 自己沒代幣、子彈也快用完時，借另一個人的一枚。只有一個人玩就沒得借 */
+  private borrow(player: Player): boolean {
+    if (player.ledger.ammo > this.config.lowAmmo) return false;
+    const lender = this.lender(player);
+    if (!lender?.ledger.spend('coins', 'lend', 1)) return false;
+    player.ledger.add('coins', 'borrow', 1);
+    player.ledger.spend('coins', 'insert', 1);
+    this.events.push({ type: 'lend', player: lender.index, to: player.index });
+    return true;
+  }
+
+  /** 還有代幣可以借出來的另一個人 */
+  lender(player: Player): Player | undefined {
+    return this.humans.find((p) => p !== player && p.ledger.coins > 0);
   }
 
   private updateSpawns(): void {
@@ -399,13 +415,13 @@ export class Game {
         if (boss instanceof Gallery) {
           const arm = boss.active && this.freeShot(player, input, boss.rate) ? boss.shoot(input) : undefined;
           if (arm !== undefined) this.hitBoss(player, { arm });
-        } else if (boss instanceof TeaBoss) for (let n = boss.strikes(input, DT); n > 0 && boss.active; n--) this.hitBoss(player);
+        } else if (boss instanceof TeaBoss) for (let n = boss.strikes(input, DT, player.index); n > 0 && boss.active; n--) this.hitBoss(player);
       }
     }
     const stage = boss.active ? boss.tick(DT) : 'broken';
     if (!stage) return;
     this.events.push({ type: 'boss', stage });
-    if (stage === 'broken') this.lightLamp(this.humans[0]!);
+    if (stage === 'broken') this.lightLamp(this.behindInPerks());
     // 剛才還在連點，先停一下才不會浪費子彈
     if (stage !== 'tap') this.rest(this.config.boss.restSeconds);
   }
@@ -439,9 +455,10 @@ export class Game {
         player.ledger.add('tickets', 'balloon', 1);
         this.events.push({ type: 'pop', player: player.index, index, u, v });
         if (!jackpot.full) continue;
-        const tickets = jackpot.win();
-        player.ledger.add('tickets', 'jackpot', tickets);
-        this.events.push({ type: 'jackpot', stage: 'won', tickets });
+        // 一起射破的，獎池平分
+        const share = Math.ceil(jackpot.win() / this.humans.length);
+        for (const { ledger } of this.humans) ledger.add('tickets', 'jackpot', share);
+        this.events.push({ type: 'jackpot', stage: 'won', tickets: share * this.humans.length });
         this.rest(this.config.jackpot.restSeconds);
         return;
       }
@@ -460,6 +477,12 @@ export class Game {
     if (!this.jackpot.light()) return;
     this.events.push({ type: 'lamp', player: player.index, lamps: this.jackpot.lamps });
     if (player.perks.open.length > 0) this.picks.push(player.index);
+  }
+
+  /** 選過最少強化的真人；一樣多就給前面的 */
+  private behindInPerks(): Player {
+    const count = ({ perks, index }: Player) => [...perks.taken.values()].reduce((n, level) => n + level, 0) + this.picks.filter((i) => i === index).length;
+    return this.humans.reduce((least, p) => (count(p) < count(least) ? p : least));
   }
 
   /** 燈籠亮了一下子之後才發牌；導彈要先處理完。子彈和代幣都用完就不發，選了也用不到。 */
@@ -680,7 +703,7 @@ export class Game {
     if (!player.ally || this.fighting) this.jackpot.grow();
     if (target.stay !== undefined) {
       this.events.push({ type: 'boss', stage: 'broken' });
-      this.lightLamp(this.humans[0]!);
+      this.lightLamp(this.behindInPerks());
     }
     this.goOff(player, target, kind, byRocket);
     if (player.ally) return this.treat();

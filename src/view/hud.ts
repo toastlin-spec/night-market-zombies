@@ -136,10 +136,12 @@ export class Hud {
     if (this.changed('mission-done', String(complete))) $('mission').classList.toggle('done', complete);
   }
 
-  private jackpot({ jackpot, players }: Game): void {
+  private jackpot({ jackpot, players, config }: Game): void {
     this.text('pot-value', String(jackpot.pot));
-    if (this.changed('lamps', String(jackpot.lamps))) {
-      $('lamps').setAttribute('aria-label', `燈籠亮 ${jackpot.lamps} 盞，共 3 盞`);
+    const { lamps } = config.jackpot;
+    if (this.changed('lamps-all', String(lamps))) $('lamps').innerHTML = '<i></i>'.repeat(lamps);
+    if (this.changed('lamps', `${jackpot.lamps}/${lamps}`)) {
+      $('lamps').setAttribute('aria-label', `燈籠亮 ${jackpot.lamps} 盞，共 ${lamps} 盞`);
       $('lamps').querySelectorAll('i').forEach((el, i) => el.classList.toggle('lit', i < jackpot.lamps));
     }
     for (const { index, ally, ledger } of players) if (ally) this.text(`seat-${index}`, String(ledger.tickets));
@@ -147,7 +149,7 @@ export class Hud {
 
   /** 剛點亮燈籠時顯示還差幾盞 */
   private lamp({ time, jackpot, config }: Game): string {
-    if (jackpot.ready) return '三盞全亮，挑戰大獎！';
+    if (jackpot.ready) return '燈籠全亮，挑戰大獎！';
     if (time > this.lampUntil) return '';
     return `燈籠亮了！再 ${config.jackpot.lamps - jackpot.lamps} 盞就挑戰大獎`;
   }
@@ -179,7 +181,7 @@ export class Hud {
     if (!active) return;
     const ready = boss.stage === 'tap' || jackpot.stage === 'shoot';
     const { name, ready: call, unit } = BOSSES[config.boss.kind];
-    const [done, need] = boss.active ? [boss.hits, boss.need] : [jackpot.popped, jackpot.balloons.length];
+    const [done, need] = boss.active ? [boss.hits, boss.need] : [jackpot.popped, jackpot.total];
     this.text('special-title', boss.active ? (ready ? call : `${name}來襲！`) : `${ready ? '全破得' : '挑戰大獎'} ${jackpot.pot} 張`);
     this.text('special-count', boss.active ? `${done} / ${need} ${unit}` : `已破 ${done} / ${need}`);
     this.text('special-time', ready ? `剩 ${Math.ceil(boss.active ? boss.left : jackpot.left)} 秒` : '');

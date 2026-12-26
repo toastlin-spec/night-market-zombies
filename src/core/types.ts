@@ -86,6 +86,8 @@ export type GameEvent =
   /** evolved：特別版；now 是這一次才進化的 */
   | { type: 'weapon'; player: number; weapon: WeaponKind; evolved?: true; now?: true }
   | { type: 'coin'; player: number }
+  /** 雙人：把一枚代幣借給 to */
+  | { type: 'lend'; player: number; to: number }
   | { type: 'escape'; id: number }
   | { type: 'aim'; player: number }
   | ({ type: 'launch'; player: number } & Aim)

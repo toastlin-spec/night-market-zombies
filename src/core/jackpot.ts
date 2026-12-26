@@ -21,6 +21,8 @@ export class Jackpot {
   /** 目前階段剩餘秒數 */
   left = 0;
   balloons: Balloon[] = [];
+  /** 已經整面射破幾輪 */
+  private cleared = 0;
   private pause: number;
 
   constructor(private readonly config: GameConfig, private readonly rng: Rng) {
@@ -30,8 +32,10 @@ export class Jackpot {
 
   get active(): boolean { return this.stage !== 'away'; }
   get ready(): boolean { return !this.active && this.lamps >= this.config.jackpot.lamps; }
-  get popped(): number { return this.balloons.reduce((n, b) => n + Number(b.popped), 0); }
-  get full(): boolean { return this.balloons.length > 0 && this.balloons.every((b) => b.popped); }
+  /** 一共射破幾顆、總共要射破幾顆 */
+  get popped(): number { return this.balloons.reduce((n, b) => n + Number(b.popped), this.cleared * this.balloons.length); }
+  get total(): number { return this.balloons.length * this.config.jackpot.boards; }
+  get full(): boolean { return this.balloons.length > 0 && this.popped >= this.total; }
 
   /** 有怪被打倒 */
   grow(): void {
@@ -52,6 +56,7 @@ export class Jackpot {
     const { rows, perRow, spacing, enterSeconds, pause } = this.config.jackpot;
     this.pause = pause;
     this.lamps = 0;
+    this.cleared = 0;
     this.stage = 'enter';
     this.left = enterSeconds;
     this.balloons = rows.flatMap(({ y, r }, row) =>
@@ -88,7 +93,12 @@ export class Jackpot {
       const gap = Math.hypot(at.u - u, at.v - v) - b.r;
       if (!b.popped && gap <= this.config.aimRadius && gap < near) [best, near] = [i, gap];
     });
-    if (best !== undefined) this.balloons[best]!.popped = true;
+    if (best === undefined) return undefined;
+    this.balloons[best]!.popped = true;
+    if (!this.full && this.balloons.every((b) => b.popped)) {
+      this.cleared++;
+      for (const b of this.balloons) b.popped = false;
+    }
     return best;
   }
 
