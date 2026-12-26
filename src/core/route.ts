@@ -1,3 +1,4 @@
+import { hypot } from './calc';
 import type { Spot, Walk } from './types';
 
 /** 沿路線往前走 far 這麼遠，回傳新位置和下一個要走到的點。 */
@@ -5,7 +6,7 @@ export function advance(from: Spot, { path, leg }: Walk, far: number, depthScale
   let at: Spot = { x: from.x, y: from.y, dist: from.dist };
   for (; leg < path.length; leg++) {
     const to = path[leg]!;
-    const gap = Math.hypot(to.x - at.x, to.y - at.y, (to.dist - at.dist) * depthScale);
+    const gap = hypot(to.x - at.x, to.y - at.y, (to.dist - at.dist) * depthScale);
     if (gap > far) {
       const k = far / gap;
       return { x: at.x + (to.x - at.x) * k, y: at.y + (to.y - at.y) * k, dist: at.dist + (to.dist - at.dist) * k, leg };

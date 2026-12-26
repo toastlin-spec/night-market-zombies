@@ -1,3 +1,4 @@
+import { cos, sin } from '../core/calc';
 import type { MonsterKind } from './index';
 
 /** 地下車站的鏡頭、尺寸和路線。規則和畫面都用這一份，殭屍才會剛好走在樓梯上、從車門出來。 */
@@ -6,8 +7,8 @@ const rad = (deg: number) => (deg * Math.PI) / 180;
 /** 鏡頭離地高度、往下傾斜的角度、焦距；整座車站轉了 TURN 度，所以看到的是牆角 */
 const HEIGHT = 1389;
 const FOCAL = 1200;
-const [COS, SIN] = [Math.cos(rad(17)), Math.sin(rad(17))];
-const [TURN_COS, TURN_SIN] = [Math.cos(rad(42)), Math.sin(rad(42))];
+const [COS, SIN] = [cos(rad(17)), sin(rad(17))];
+const [TURN_COS, TURN_SIN] = [cos(rad(42)), sin(rad(42))];
 /** 牆角在地面上的位置 */
 const CORNER = { x: -94, z: 3528 };
 

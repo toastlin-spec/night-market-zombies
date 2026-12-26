@@ -1,3 +1,4 @@
+import { hypot } from './calc';
 import { Ally } from './ally';
 import { CONFIG, type GameConfig, type MonsterKind, type PerkId, type SpecialWeapon, type TargetKind, type WeaponKind } from '../config';
 import type { Route } from '../config/station';
@@ -249,7 +250,7 @@ export class Game {
 
   private hitsWeak(t: Target, u: number, v: number): boolean {
     const at = this.weakOf(t);
-    return !!at && Math.hypot(at.u - u, at.v - v) <= at.r + this.config.weak.slack;
+    return !!at && hypot(at.u - u, at.v - v) <= at.r + this.config.weak.slack;
   }
 
   rollCrate(): CrateReward {

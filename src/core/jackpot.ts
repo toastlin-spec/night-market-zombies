@@ -1,3 +1,4 @@
+import { hypot, sin } from './calc';
 import type { GameConfig } from '../config';
 import type { Rng } from './rng';
 import type { Aim } from './types';
@@ -81,7 +82,7 @@ export class Jackpot {
   spot({ row, x, y }: Balloon): Aim {
     const { rows, seconds } = this.config.jackpot;
     const time = this.stage === 'shoot' ? seconds - this.left : 0;
-    return { u: x + Math.sin(time * 1.8) * rows[row]!.sway, v: y };
+    return { u: x + sin(time * 1.8) * rows[row]!.sway, v: y };
   }
 
   /** 射一發，回傳射破第幾顆。 */
@@ -90,7 +91,7 @@ export class Jackpot {
     let near = Infinity;
     this.balloons.forEach((b, i) => {
       const { u, v } = this.spot(b);
-      const gap = Math.hypot(at.u - u, at.v - v) - b.r;
+      const gap = hypot(at.u - u, at.v - v) - b.r;
       if (!b.popped && gap <= this.config.aimRadius && gap < near) [best, near] = [i, gap];
     });
     if (best === undefined) return undefined;

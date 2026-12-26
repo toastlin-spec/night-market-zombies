@@ -1,3 +1,4 @@
+import { hypot, sin } from './calc';
 import type { GameConfig } from '../config';
 import type { Rng } from './rng';
 import type { Aim, PlayerInput } from './types';
@@ -149,7 +150,7 @@ export class Octopus extends Gallery {
 
   shoot(at: Aim): number | undefined {
     const reach = this.config.octopus.r + this.config.aimRadius;
-    const index = this.arms.findIndex((a) => a.left > 0 && Math.hypot(at.u - a.u, at.v - a.v) <= reach);
+    const index = this.arms.findIndex((a) => a.left > 0 && hypot(at.u - a.u, at.v - a.v) <= reach);
     if (index < 0) return undefined;
     this.swap(index);
     return index;
@@ -228,8 +229,8 @@ export class Dragon extends Gallery {
     // 龍頭比燈籠大，和第一節隔遠一點才不會擋住
     const at = index < 0 ? this.swum : this.swum - (index + 1.7) * gap;
     return {
-      u: center.u + sway.u * Math.sin(at) + drift.u * Math.sin(this.swum * 2.1 + 1),
-      v: center.v + sway.v * Math.sin(at * 2 + 0.6) + drift.v * Math.sin(this.swum * 1.3),
+      u: center.u + sway.u * sin(at) + drift.u * sin(this.swum * 2.1 + 1),
+      v: center.v + sway.v * sin(at * 2 + 0.6) + drift.v * sin(this.swum * 1.3),
     };
   }
 
@@ -237,7 +238,7 @@ export class Dragon extends Gallery {
     const reach = this.config.dragon.r + this.config.aimRadius;
     const index = this.lit.findIndex((on, i) => {
       const { u, v } = this.spot(i);
-      return on && Math.hypot(at.u - u, at.v - v) <= reach;
+      return on && hypot(at.u - u, at.v - v) <= reach;
     });
     if (index < 0) return undefined;
     this.lit[index] = false;

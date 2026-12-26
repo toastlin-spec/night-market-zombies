@@ -1,3 +1,4 @@
+import { hypot } from './calc';
 import { CONFIG, type GameConfig, type MonsterKind, type TargetKind, type WeakSpot } from '../config';
 import type { Aim, Spot, Target } from './types';
 
@@ -58,7 +59,7 @@ export function pickTarget(targets: readonly Target[], u: number, v: number, rad
 
 /** 範圍內的怪物，由近到遠。箱子和空投不算。 */
 export function within(targets: readonly Target[], at: Spot, radius: number, { depthScale, rise }: Pick<GameConfig['street'], 'depthScale' | 'rise'>): Target[] {
-  const gap = (t: Target) => Math.hypot(t.x - at.x, (t.y - at.y) * rise, (t.dist - at.dist) * depthScale);
+  const gap = (t: Target) => hypot(t.x - at.x, (t.y - at.y) * rise, (t.dist - at.dist) * depthScale);
   return targets.filter((t) => isMonster(t.kind) && gap(t) <= radius).sort((a, b) => gap(a) - gap(b));
 }
 
@@ -67,6 +68,6 @@ export function inCircle(targets: readonly Target[], u: number, v: number, radiu
   return targets.filter((t) => {
     if (!isMonster(t.kind)) return false;
     const r = rectOf(t, camera);
-    return Math.hypot(Math.max(r.left - u, 0, u - r.right), Math.max(r.top - v, 0, v - r.bottom)) <= radius;
+    return hypot(Math.max(r.left - u, 0, u - r.right), Math.max(r.top - v, 0, v - r.bottom)) <= radius;
   });
 }
