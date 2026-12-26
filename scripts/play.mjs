@@ -1,5 +1,5 @@
-// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules|feel|duo|room|music]
-// 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準。cards 和 station 很看時間，要單獨跑；harbor 和 hill 各開三四頁，不要一起跑
+// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|stadium|typhoon|railway|onsen|cards|book|pages|daily|rules|feel|duo|room|music]
+// 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準。cards 和 station 很看時間，要單獨跑；harbor、hill 和出遊去的四個場景各開三四頁，不要一起跑
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const { chromium, devices } = createRequire('/')('playwright');
@@ -309,7 +309,8 @@ async function travel() {
   await ready();
   check('舊的最佳紀錄歸夜市大街', (await record('street')) === '最佳 438 張' && (await record('harbor')) === '還沒玩過');
   const fresh = () => page.evaluate(() => [...document.querySelectorAll('.card.new')].map((el) => el.id).join());
-  check('還沒玩過的山城有「新」標記', (await fresh()) === 'go-hill');
+  const four = 'go-stadium,go-typhoon,go-railway,go-onsen';
+  check('還沒玩過的四個新場景有「新」標記，換頁的按鈕也有', (await fresh()) === four && await page.evaluate(() => document.getElementById('flip').classList.contains('new')), await fresh());
   await page.click('#go-harbor');
   await wait(1200);
   const kinds = await page.evaluate(() => [...new Set(window.app.game.targets.map((t) => t.kind))].sort().join());
@@ -327,7 +328,7 @@ async function travel() {
   const names = await page.$$eval('#result-list small', (els) => els.map((el) => el.textContent).join());
   check('漁港：結算列出漁港的怪', names === '上班族,螃蟹,河豚,大胃王,箱子', names);
   await page.click('#switch');
-  check('換場景：回到選單，紀錄分開', (await record('harbor')) === `最佳 ${got} 張` && (await record('street')) === '最佳 438 張' && (await fresh()) === 'go-hill', `漁港 ${got}`);
+  check('換場景：回到選單，紀錄分開', (await record('harbor')) === `最佳 ${got} 張` && (await record('street')) === '最佳 438 張' && (await fresh()) === four, `漁港 ${got}`);
   await page.click('#go-street');
   await wait(600);
   const back = await page.evaluate(() => ({ kinds: window.app.game.targets.map((t) => t.kind).join(), boss: window.app.game.config.boss.kind, best: document.getElementById('best-value').textContent }));
@@ -493,6 +494,165 @@ async function hill(name, options) {
   check(`${name}：換回夜市大街沒有殘留`, clean.hill === 0 && clean.dragon === 0 && clean.cam === '{"eye":470,"tilt":0}', JSON.stringify(clean));
   check(`${name}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join(' / '));
 }
+
+/** 出遊去的四個場景：魔王、要列在結算的怪、專屬機關的檢查 */
+const TRIPS = {
+  stadium: {
+    name: '球場', boss: '投手魔王', list: '上班族,女乘客,流浪狗,捕手,瓦斯桶,吉祥物,大胃王,箱子',
+    async special(page, name, until) {
+      // 捕手舉起手套：打中了但不扣血
+      const guard = await page.evaluate(() => new Promise((done) => {
+        const g = window.app.game;
+        const t = g.spawn('catcher', { x: 0, dist: 1.6 });
+        const [open] = g.config.monsters.catcher.guard;
+        t.age = open + 0.02;
+        const { hp } = t;
+        const seen = new Set();
+        const id = setInterval(() => seen.add(window.app.scene.actors.get(t.id)?.body.texture.key), 20);
+        for (let i = 0; i < 3; i++) if (g.guarding(t)) g.damage(g.players[0], t, 0);
+        setTimeout(() => { clearInterval(id); done({ frames: [...seen], hp: t.hp === hp, guarding: g.guarding(t) }); }, 260);
+      }));
+      check(`${name}：捕手舉起手套有自己的姿勢`, guard.hp && guard.guarding && guard.frames.every((f) => f?.endsWith('-2')), JSON.stringify(guard));
+      await page.screenshot({ path: `${out}/${name}-捕手.png` });
+      await page.evaluate(() => { const { train } = window.app.game; window.rush = 0; const g = window.app.game; const { enter } = g; g.enter = function (kind, route, t) { if (route.door) window.rush++; return enter.call(this, kind, route, t); }; if (train.stage === 'away') train.left = Math.min(train.left, 0.4); });
+      await until(() => window.app.game.train.stage === 'arrive');
+      await wait(500);
+      await page.screenshot({ path: `${out}/${name}-換局.png` });
+      await until(() => window.app.game.train.stage === 'leave');
+      const [rush, want] = await page.evaluate(() => [window.rush, 2 * window.app.game.config.train.crowd]);
+      check(`${name}：換局時兩邊休息區湧出人`, rush === want, `${rush} 個`);
+    },
+  },
+  typhoon: {
+    name: '颱風夜', boss: '颱風眼', list: '上班族,雨傘人,外送員,瓦斯桶,飛天招牌,大胃王,箱子',
+    async special(page, name, until) {
+      check(`${name}：一直在下雨`, await page.evaluate(() => window.app.scene.fair.rainLeft === Infinity));
+      await page.evaluate(() => { const { train } = window.app.game; if (train.stage === 'away') train.left = Math.min(train.left, 0.4); });
+      await until(() => window.app.game.breeze !== 0);
+      await wait(350);
+      await page.screenshot({ path: `${out}/${name}-預告.png` });
+      const way = await page.evaluate(() => window.app.game.breeze);
+      await until(() => window.app.game.wind !== 0);
+      const mean = () => page.evaluate(() => { const list = window.app.game.targets.filter((t) => !t.walk?.ride && t.kind !== 'sign' && t.kind !== 'airdrop' && t.kind !== 'crate'); return list.reduce((n, t) => n + t.x, 0) / Math.max(1, list.length); });
+      const from = await mean();
+      await wait(1700);
+      await page.screenshot({ path: `${out}/${name}-陣風.png` });
+      const [to, wind, power] = [await mean(), await page.evaluate(() => window.app.game.wind), await page.evaluate(() => window.app.scene.wind.power)];
+      check(`${name}：陣風照預告的方向把怪吹過去`, (to - from) * way > 40 && (wind === 0 || wind === way) && power * way > 0, `平均移動 ${Math.round(to - from)}`);
+    },
+  },
+  railway: {
+    name: '高山', boss: '神木魔王', list: '遊客,飛鼠,山豬,礦工,鞭炮人,大胃王,箱子',
+    async special(page, name, until) {
+      await page.evaluate(() => { const { train } = window.app.game; if (train.stage === 'away') train.left = Math.min(train.left, 0.4); });
+      await until(() => window.app.game.targets.some((t) => t.walk?.ride && Math.abs(t.x) < 500));
+      // 每一個搭車的殭屍腳下都要有車
+      const feet = await page.evaluate(() => { const { scene, game } = window.app; const cars = scene.rail.cars.filter((c) => c.visible); return game.targets.filter((t) => t.walk?.ride).map((t) => { const { body } = scene.actors.get(t.id); return Math.min(...cars.map((c) => Math.hypot(c.x - body.x, 0))) / scene.layout.k; }); });
+      check(`${name}：車上的殭屍都站在車上`, feet.length > 0 && feet.every((d) => d < 26), feet.map((d) => d.toFixed(1)).join('、'));
+      await page.screenshot({ path: `${out}/${name}-火車.png` });
+    },
+  },
+  onsen: {
+    name: '溫泉', boss: '溫泉蛋魔王', list: '泡湯客,女乘客,遊客,木桶人,高蹺人,大胃王,箱子',
+    async special(page, name, until) {
+      // 清出前面的位置，用真的準星射左邊的開關
+      const at = await page.evaluate(() => {
+        const { game, scene: { layout: l, density } } = window.app;
+        const { u, v } = game.springs.spot(0);
+        for (const t of game.targets.filter((t) => t.x < 0 && t.dist < 2.2)) { t.walk = undefined; [t.x, t.dist] = [30, 3]; }
+        return { x: (l.cx + u * l.k) / density, y: (l.cy + v * l.k) / density };
+      });
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await until(() => window.app.game.springs.valves[0].rest > 0);
+      await page.mouse.up();
+      await until(() => window.app.scene.children.list.some((o) => o.visible && o.texture?.key === 'geyser' && o.scaleY > 0.5));
+      await page.screenshot({ path: `${out}/${name}-水柱.png` });
+      check(`${name}：射開關會噴出水柱`, true);
+    },
+  },
+};
+
+/** 用真的滑鼠打第十二階段的四隻魔王：瞄準開著的地方；神木轉過來就放開 */
+async function bout(page, name, boss) {
+  await overlap(page, `${name}（${boss}）`);
+  const read = () => page.evaluate(() => { const { boss: b, players: [p], jackpot: j, config: c } = window.app.game; const rule = c[c.boss.kind]; return { hits: b.hits, need: b.need, prize: b.need * rule.tickets + rule.bonus, tickets: p.ledger.bySource('tickets').boss ?? 0, lamps: j.lamps }; });
+  const a = await read();
+  await watch(page);
+  let [held, covered, shot, scolded] = [false, 0, 0, 0];
+  while (true) {
+    const next = await page.evaluate(() => {
+      const { game: { boss: b, config: c }, scene: { layout: l, density } } = window.app;
+      if (!b.active) return null;
+      // 快轉過來以前就放開
+      const stop = b.wary || (c.boss.kind === 'tree' && b.pose !== 'back');
+      const at = !stop && b.stage === 'tap' && b.open[0];
+      if (!at) return { wait: true, hits: b.hits };
+      const p = { x: (l.cx + at.u * l.k) / density, y: (l.cy + at.v * l.k) / density, hits: b.hits };
+      const boxes = ['#mission', '#best', '#tools', '#special', '#coin', '#panel'].map((id) => document.querySelector(id)).filter((el) => getComputedStyle(el).visibility === 'visible').map((el) => el.getBoundingClientRect());
+      p.covered = p.x < 8 || p.x > innerWidth - 8 || p.y + 80 > innerHeight || boxes.some((r) => p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom);
+      return p;
+    });
+    if (!next) break;
+    if (next.wait) { if (held) { await page.mouse.up(); held = false; } }
+    else {
+      covered += Number(next.covered);
+      await page.mouse.move(next.x, next.y);
+      if (!held) { await page.mouse.down(); held = true; }
+    }
+    if (next.hits >= a.need / 2 && shot++ === 0) await page.screenshot({ path: `${out}/${name}-魔王.png` });
+    await wait(24);
+  }
+  await page.mouse.up();
+  const b = await ended(page);
+  await wait(500);
+  await page.screenshot({ path: `${out}/${name}-擊破.png` });
+  const after = await read();
+  check(`${name}：擊破${boss}，不耗子彈、街道停住`, b.hits === a.need && await still(page), `${b.hits}/${a.need}`);
+  check(`${name}：${boss}要射的地方都沒有被蓋住`, covered === 0, `${covered} 次`);
+  check(`${name}：得 ${a.prize} 張並點亮一盞燈`, b.from.boss - a.tickets === a.prize && b.lamps === a.lamps + 1, `${b.from.boss - a.tickets} 張，燈 ${b.lamps} 盞`);
+}
+
+async function trip(place, size) {
+  const { name: at, boss, list, special } = TRIPS[place];
+  const name = `${at}${size.name}`;
+  const page = await open({ viewport: size.viewport });
+  const lost = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && (b.left < 0 || b.right > innerWidth || b.top < 0 || b.bottom > innerHeight + 1); }).map((el) => el.id || el.textContent), sel);
+  await page.click('#flip');
+  const off = await lost('#title h1, .card, #flip, .doors button');
+  check(`${name}：選單第二頁放得下`, off.length === 0, off.join(' '));
+  await page.click(`#go-${place}`);
+  await wait(400);
+  const until = (test) => page.waitForFunction(test, null, { timeout: 25000, polling: 20 });
+  const seen = await page.evaluate(() => ({ kinds: [...new Set(window.app.game.targets.map((t) => t.kind))].join(), note: document.getElementById('hint')?.textContent }));
+  check(`${name}：第一次進場會說明玩法`, (seen.note ?? '').length > 8 && (await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.getElementById('hint')); return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size; })) === 1, seen.note);
+  await special(page, name, until);
+  await page.evaluate(() => { const g = window.app.game; g.boss.clock = 45; g.players[0].launcher.charge = 0; g.players[0].sinceShot = 0; });
+  await until(() => window.app.game.boss.stage === 'tap');
+  await bout(page, name, boss);
+  // 等選完強化再把子彈花光：選到加菜子彈會多 12 發
+  await wait(600);
+  await until(() => !window.app.game.offer);
+  await page.evaluate(() => { const g = window.app.game, l = g.players[0].ledger; g.jackpot.lamps = 0; l.spend('coins', 'test', l.coins); l.spend('ammo', 'test', l.ammo); });
+  await settled(page);
+  const names = await page.$$eval('#result-list small', (els) => els.map((el) => el.textContent).join());
+  check(`${name}：結算列出這裡的怪`, names === list, names);
+  const cut = await lost('#result, #result li, #again, #switch');
+  check(`${name}：結算放得下`, cut.length === 0, cut.join(' '));
+  await page.screenshot({ path: `${out}/${name}-結算.png` });
+  await page.click('#switch');
+  await page.reload();
+  await page.waitForSelector(`#go-${place}:not([disabled])`);
+  check(`${name}：重新打開還是停在這一頁，「新」標記不見了`, await page.evaluate((id) => { const el = document.getElementById(`go-${id}`); return !el.hidden && !el.classList.contains('new') && document.querySelectorAll('.card.new').length === 3; }, place));
+  await page.click('#flip');
+  await page.click('#go-street');
+  await wait(900);
+  const left = await page.evaluate(() => { const { game, scene } = window.app; const keys = /^(pitcher|baseball|storm|tree-|egg|valve|geyser|rail-)/; return { kinds: [...scene.actors.values()].filter((a) => !(a.kind in game.config.spawn.weights) && !['crate', 'airdrop'].includes(a.kind)).map((a) => a.kind), art: scene.children.list.filter((o) => o.visible && keys.test(o.texture?.key ?? '')).map((o) => o.texture.key), rain: scene.fair.rainLeft, wind: scene.wind.power }; });
+  check(`${name}：換回夜市大街沒有殘留`, left.kinds.length === 0 && left.art.length === 0 && left.rain === 0 && left.wind === 0, JSON.stringify(left));
+  check(`${name}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join(' / '));
+  await page.context().close();
+}
+const SIZES = [{ name: '電腦', viewport: { width: 1280, height: 720 } }, { name: '直式', viewport: { width: 375, height: 553 } }, { name: '橫式', viewport: { width: 667, height: 375 } }];
 
 /** 用真的滑鼠或手指射氣球：一排一排掃過去 */
 async function challenge(page, name, move, press, letGo) {
@@ -768,7 +928,7 @@ const profile = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('n
 async function shopping() {
   const page = await open({ viewport: { width: 1280, height: 720 } }, { best: '438', 'best.harbor': '300' });
   const state7 = (id) => page.textContent(`#${id} .state`);
-  check('兌獎所：第一次打開，以前的最佳紀錄加起來當開戶禮', (await page.textContent('#open-shop-note')) === '738 張' && (await page.textContent('#open-dex-note')) === '0 / 21');
+  check('兌獎所：第一次打開，以前的最佳紀錄加起來當開戶禮', (await page.textContent('#open-shop-note')) === '738 張' && (await page.textContent('#open-dex-note')) === '0 / 33');
   await page.click('#open-shop');
   await page.click('#turret-tea');
   check('兌獎所：彩票不夠換不了', (await state7('turret-tea')) === '還差 162 張' && (await page.textContent('#shop-tickets')) === '738');
@@ -823,7 +983,7 @@ async function shopping() {
   await page.click('#dex-dragon');
   const unknown = await page.evaluate(() => [document.getElementById('dex-name').textContent, document.getElementById('dex-facts').textContent, document.getElementById('dex-dragon').className].join());
   check('圖鑑：打過的看得到名字，沒打過的只有剪影和出沒地點', known === '珍奶魔王' && unknown === '？？？,出沒：山城燈會,cell locked', unknown);
-  check('圖鑑：剛好 21 格', (await page.$$('#dex-list .cell')).length === 21 && (await page.textContent('#dex-count')) === `${found.length} / 21`);
+  check('圖鑑：剛好 33 格', (await page.$$('#dex-list .cell')).length === 33 && (await page.textContent('#dex-count')) === `${found.length} / 21`);
   check('兌獎所與圖鑑：沒有錯誤訊息', page.problems.length === 0, page.problems.join(' / '));
 }
 
@@ -859,8 +1019,8 @@ const words = (page, id) => page.$eval(`#${id}`, (el) => el.textContent.trim());
 /** 每日挑戰從開始到領獎，以及成就頁；存檔是第七階段的樣子 */
 async function daily() {
   const old = { tickets: 700, owned: ['turret-lantern'], worn: { turret: 'turret-lantern' }, beaten: { office: 95, rider: 20 } };
-  const page = await open({ viewport: { width: 1280, height: 720 } }, { profile: JSON.stringify(old), 'best.hill': '321', place: 'harbor' }, '2026-12-25');
-  // 2026-12-25 是星期五：連擊派對，夜市大街
+  const page = await open({ viewport: { width: 1280, height: 720 } }, { profile: JSON.stringify(old), 'best.hill': '321', place: 'harbor' }, '2027-01-22');
+  // 2027-01-22 是星期五：連擊派對，夜市大街
   check('成就：舊存檔已經做到的，打開就補領', (await words(page, 'open-feats-note')) === '2 / 18' && JSON.parse(await stored(page, 'profile')).tickets === 800, await stored(page, 'profile'));
   await page.click('#open-feats');
   const list = await page.$$eval('#feats-list li', (els) => els.map((el) => [el.id, el.className]));
@@ -871,7 +1031,7 @@ async function daily() {
   await page.click('#feats .back');
 
   await page.click('#open-daily');
-  check('每日挑戰：日期、規則、場景和達標張數', (await words(page, 'daily-date')) === '12 月 25 日' && (await words(page, 'daily-rule')) === '連擊派對' && (await words(page, 'daily-place')) === '場景：夜市大街', await words(page, 'daily-goal'));
+  check('每日挑戰：日期、規則、場景和達標張數', (await words(page, 'daily-date')) === '1 月 22 日' && (await words(page, 'daily-rule')) === '連擊派對' && (await words(page, 'daily-place')) === '場景：夜市大街', await words(page, 'daily-goal'));
   await page.screenshot({ path: `${out}/daily-page.png` });
   await page.click('#daily-go');
   await wait(400);
@@ -1572,6 +1732,7 @@ const groups = {
   harbor: [travel, () => small('直式小螢幕', { width: 375, height: 553 }), () => small('橫式', { width: 750, height: 342 }), () => small('平板', { width: 768, height: 1024 })],
   station: [() => station('車站電腦', { viewport: { width: 1280, height: 720 } }), () => station('車站直式', { viewport: { width: 375, height: 553 } }), () => station('車站小螢幕', { viewport: { width: 667, height: 375 } })],
   hill: [() => hill('山城電腦', { viewport: { width: 1280, height: 720 } }), () => hill('山城直式', { viewport: { width: 375, height: 553 } }), () => hill('山城小螢幕', { viewport: { width: 667, height: 375 } })],
+  ...Object.fromEntries(Object.keys(TRIPS).map((place) => [place, SIZES.map((size) => () => trip(place, size))])),
 };
 for (const [name, jobs] of Object.entries(groups)) {
   if (only && only !== name) continue;

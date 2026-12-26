@@ -57,10 +57,10 @@ const TRIPS: { name: string; places: SceneId[] }[] = [
 const CALLS: Partial<Record<SceneId, 'inning' | 'gust' | 'whistle'>> = { stadium: 'inning', typhoon: 'gust', railway: 'whistle' };
 /** 第一次到新場景時說明那裡特別的玩法 */
 const INTRO: Partial<Record<SceneId, string>> = {
-  stadium: '捕手舉起手套時打不動，等他放下來再打',
+  stadium: '捕手舉起手套時，打不動他',
   typhoon: '看箭頭，陣風會把殭屍吹成一堆',
-  railway: '小火車會載來一整排殭屍，守住棧橋',
-  onsen: '射紅色轉盤，熱水會把旁邊的殭屍沖飛',
+  railway: '小火車會載來一整排殭屍',
+  onsen: '射紅色轉盤，熱水沖飛旁邊的怪',
 };
 const readBests = (prefix = '') => Object.fromEntries(PLACES.map((id) => [id, Number(load(prefix + BEST_KEYS[id])) || 0])) as Record<SceneId, number>;
 /** 雙人的紀錄是兩個人合計，和單人分開記 */
@@ -186,6 +186,7 @@ class App {
     this.showMute();
     this.hud.best(this.best, this.place);
     this.travel(PLACES.find((id) => id === load('place')) ?? 'street');
+    this.turnHere();
     this.resize();
     for (const id of PLACES) $<HTMLButtonElement>(`go-${id}`).disabled = false;
   }
@@ -281,6 +282,11 @@ class App {
     if (far) this.lobby.draw(this.link!);
     $('key-coin').hidden = duo && !far;
     this.hud.best(duo ? this.bestDuo : this.best, this.place);
+  }
+
+  /** 翻到目前場景的那一頁 */
+  private turnHere(): void {
+    this.turnTo(TRIPS.findIndex(({ places }) => places.includes(this.place)));
   }
 
   /** 換到選單的另一頁場景 */
@@ -511,7 +517,7 @@ class App {
     $('result').hidden = mode !== 'result';
     for (const id of BOOKS) $(id).hidden = mode !== id;
     if (mode === 'title') {
-      this.turnTo(TRIPS.findIndex(({ places }) => places.includes(this.place)));
+      this.turnHere();
       this.book.entries();
       boardEntries(this.profile, this.unseen);
       this.showParty();
