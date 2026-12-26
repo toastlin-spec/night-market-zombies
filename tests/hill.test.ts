@@ -173,8 +173,9 @@ describe('煙火砲', () => {
     expect(t.hp).toBe(HILL.monsters.fat.hp - HILL.firework.damage);
   });
 
-  it('只有山城拿得到', () => {
-    for (const [id, { special }] of Object.entries(SCENES)) expect(special.guns.includes('firework')).toBe(id === 'hill');
+  it('山城最常拿到，別的場景最多一份', () => {
+    for (const [id, { special }] of Object.entries(SCENES)) expect(special.guns.filter((g) => g === 'firework').length).toBeLessThanOrEqual(id === 'hill' ? 3 : 1);
+    expect(HILL.special.guns.filter((g) => g === 'firework')).toHaveLength(3);
   });
 });
 

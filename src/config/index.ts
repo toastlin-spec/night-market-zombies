@@ -200,7 +200,7 @@ export const CONFIG = {
   storm: { seconds: 9, rate: 4, need: 12, tickets: 2, bonus: 3, r: 34, holes: 3, orbit: 98, speed: 1.35, hurry: 0.045, turn: 4, shut: 0.7, center: { u: 0, v: 105 }, drift: { u: 85, v: 40 } },
 
   /** 神木魔王：一二三木頭人。背對 back 秒時打得到，turn 秒慢慢轉過來，瞪著看 watch 秒；瞪著的時候開槍會被抓到，扣一下、停手 caught 秒 */
-  tree: { seconds: 10, rate: 4, need: 11, tickets: 2, bonus: 3, r: 118, at: { u: 0, v: 95 }, back: [1.2, 2.2] as [number, number], turn: 0.4, watch: [0.9, 1.4] as [number, number], caught: 0.8 },
+  tree: { seconds: 10, rate: 4, need: 11, tickets: 2, bonus: 3, r: 118, at: { u: 0, v: 95 }, back: [1.2, 2] as [number, number], turn: 0.4, watch: [0.9, 1.4] as [number, number], caught: 0.8 },
 
   /** 溫泉蛋魔王：蛋殼有 rows 排、每排 columns 片，整顆蛋一直轉，只打得到正面的；打掉 need 片擊破。rows 是每排的高度和半徑 */
   egg: { seconds: 10, rate: 4, need: 12, tickets: 2, bonus: 1, r: 35, columns: 7, front: 0.35, speed: 0.95, center: { u: 0, v: 100 }, rows: [{ v: -78, r: 92 }, { v: 4, r: 124 }, { v: 86, r: 108 }] },

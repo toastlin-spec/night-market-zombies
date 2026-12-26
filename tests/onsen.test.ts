@@ -6,7 +6,7 @@ import { calm, idle, of, p, plain, run, SKY } from './helpers';
 
 const SPA = SCENES.onsen;
 const { need, rest, damage, delay } = SPA.springs!;
-const make = (over = {}) => new Game({ seed: 1, config: calm('onsen', { ...plain, ...over }), allies: 3 });
+const make = (over = {}) => new Game({ seed: 1, config: calm('onsen', { ...plain, ...over }) });
 
 describe('溫泉開關', () => {
   const aim = (g: Game, i: number) => { const { u, v } = g.springs!.spot(i); return { u, v, trigger: true, coin: false }; };
@@ -30,6 +30,8 @@ describe('溫泉開關', () => {
     expect(g.springs!.valves[0]!.rest).toBeGreaterThan(rest - 1);
     expect(p(g).combo.count).toBe(need);
     expect(g.springs!.at(aim(g, 0).u, aim(g, 0).v, 12)).toBeUndefined();
+    // 手還按著也不會斷
+    expect(g.springs!.covers(aim(g, 0).u, aim(g, 0).v, 0)).toBe(true);
     const ev = run(g, rest, idle);
     expect(of(ev, 'valve')).toEqual([{ type: 'valve', index: 0, stage: 'ready' }]);
   });

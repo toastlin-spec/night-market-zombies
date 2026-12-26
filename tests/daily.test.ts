@@ -64,7 +64,7 @@ describe('公平：同一天每個人遇到的順序一樣', () => {
       const [good, bad] = [walkers(d, 0.9), walkers(d, 0.3)];
       for (const from of ['street', 'door'] as const) {
         const n = Math.min(good[from].length, bad[from].length);
-        expect(n).toBeGreaterThan(from === 'street' ? 15 : d.config.train ? 8 : -1);
+        expect(n).toBeGreaterThan(from === 'street' ? 15 : d.config.routes?.some((r) => r.door) ? 8 : -1);
         expect(good[from].slice(0, n)).toEqual(bad[from].slice(0, n));
       }
     });

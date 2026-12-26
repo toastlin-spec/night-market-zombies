@@ -39,6 +39,14 @@ export class Springs {
     return index < 0 ? undefined : index;
   }
 
+  /** 準星在任何一個開關上，用過的也算 */
+  covers(u: number, v: number, slack: number): boolean {
+    return this.valves.some((_, i) => {
+      const { r, ...at } = this.spot(i);
+      return hypot(at.u - u, at.v - v) <= r + slack;
+    });
+  }
+
   /** 打中一下，回傳是不是打開了 */
   hit(index: number): boolean {
     const valve = this.valves[index]!;

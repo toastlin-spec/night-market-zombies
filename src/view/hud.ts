@@ -1,5 +1,6 @@
 import { CONFIG, SCENES, type BossKind, type MonsterKind, type PerkId, type SceneId } from '../config';
 import { DEX } from '../config/dex';
+import { Gallery } from '../core/boss';
 import type { Game, Player } from '../core/game';
 import type { MissionItem } from '../core/mission';
 import type { Offer } from '../core/perks';
@@ -13,7 +14,13 @@ const BOSSES: Record<BossKind, { name: string; ready: string; unit: string }> = 
   octopus: { name: '章魚燒魔王', ready: '射亮的章魚燒！', unit: '顆' },
   seer: { name: '算命仙', ready: '', unit: '下' },
   dragon: { name: '花燈龍', ready: '射亮的燈籠！', unit: '節' },
+  pitcher: { name: '投手魔王', ready: '打掉飛來的球！', unit: '顆' },
+  storm: { name: '颱風眼', ready: '射轉動的空隙！', unit: '下' },
+  tree: { name: '神木魔王', ready: '趁他背對快打！', unit: '下' },
+  egg: { name: '溫泉蛋魔王', ready: '打掉正面的蛋殼！', unit: '片' },
 };
+/** 剛開放的場景，玩過以前在選單上標「新」 */
+export const NEW = new Set<SceneId>(['stadium', 'typhoon', 'railway', 'onsen']);
 export type Tally = Record<MonsterKind | 'crate', number>;
 /** 連擊到幾發才顯示，免得一直閃 */
 const COMBO_FROM = 3;
@@ -267,7 +274,7 @@ export class Hud {
     const ready = boss.stage === 'tap' || jackpot.stage === 'shoot';
     const { name, ready: call, unit } = BOSSES[config.boss.kind];
     const [done, need] = boss.active ? [boss.hits, boss.need] : [jackpot.popped, jackpot.total];
-    this.text('special-title', boss.active ? (ready ? call : `${name}來襲！`) : `${ready ? '全破得' : '挑戰大獎'} ${jackpot.pot} 張`);
+    this.text('special-title', boss.active ? (!ready ? `${name}來襲！` : boss instanceof Gallery && boss.wary ? '他轉過來了，停手！' : call) : `${ready ? '全破得' : '挑戰大獎'} ${jackpot.pot} 張`);
     this.text('special-count', boss.active ? `${done} / ${need} ${unit}` : `已破 ${done} / ${need}`);
     this.text('special-time', ready ? `剩 ${Math.ceil(boss.active ? boss.left : jackpot.left)} 秒` : '');
     if (this.changed('special-bar', `${done}/${need}`)) $('special-bar').style.transform = `scaleX(${Math.min(1, done / need)})`;
@@ -293,7 +300,7 @@ export class Hud {
     for (const id of Object.keys(bests) as SceneId[]) {
       const card = $(`go-${id}`);
       card.querySelector('.record')!.textContent = bests[id] ? `最佳 ${bests[id]} 張` : '還沒玩過';
-      card.classList.toggle('new', id === 'hill' && !bests[id]);
+      card.classList.toggle('new', NEW.has(id) && !bests[id]);
     }
   }
 

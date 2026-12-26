@@ -1,6 +1,6 @@
 import type { SceneId } from '.';
 
-/** 四個場景的原創曲子。旋律一格是半拍，「-」是延長、「.」是休止；鼓和低音一格是四分之一拍 */
+/** 每個場景的原創曲子。旋律一格是半拍，「-」是延長、「.」是休止；鼓和低音一格是四分之一拍 */
 export interface Tune {
   /** 每分鐘幾拍 */
   bpm: number;
@@ -11,7 +11,7 @@ export interface Tune {
   scale: readonly number[];
   /** 後半拍往後拖幾成，三拍子才會搖 */
   swing: number;
-  lead: 'square' | 'accordion' | 'pulse' | 'flute';
+  lead: 'square' | 'accordion' | 'pulse' | 'flute' | 'organ' | 'brass' | 'whistle' | 'pluck';
   /** 每小節一個和弦（主音是音階的第幾個音，從 0 算），A、B 兩段各八小節 */
   chords: readonly number[];
   melody: readonly string[];
@@ -72,6 +72,58 @@ export const TUNES: Record<SceneId, Tune> = {
     ],
     bass: 'r.....5.r...5...', comp: 'x.......x.......',
     drums: { kick: 'x..x..x.x.x.x...', cymbal: '....x.......x.x.', wood: '..x...x...x...xx' },
+  },
+  // 啦啦隊進行曲，球場的電風琴
+  stadium: {
+    bpm: 140, beats: 4, root: 41, scale: MAJOR, swing: 0, lead: 'organ',
+    chords: [0, 0, 3, 0, 0, 5, 1, 4, 3, 0, 3, 0, 1, 4, 0, 0],
+    melody: [
+      'C5 F5 A5 F5 C6 - A5 -', 'C5 F5 A5 F5 C6 - - -', 'D6 - A#5 D6 C6 - A5 -', 'C6 A5 F5 A5 C6 - . .',
+      'C5 F5 A5 F5 C6 - D6 -', 'D6 - C6 A5 F5 - A5 -', 'G5 - A#5 A5 G5 - D5 -', 'C5 C5 E5 G5 C6 - . .',
+      'D6 - D6 C6 A#5 - F5 -', 'C6 - C6 A#5 A5 - F5 -', 'A#5 - A#5 C6 D6 - A#5 -', 'C6 - A5 F5 C5 - - -',
+      'G5 A5 A#5 G5 D5 - G5 -', 'E5 F5 G5 E5 C5 - C5 -', 'F5 . F5 . A5 C6 F6 -', 'F5 - . C5 F5 . . .',
+    ],
+    bass: 'r...5...r...5...', comp: '....x.......x...',
+    drums: { kick: 'x.......x.......', snare: '....x..x....x.xx', hat: '..x...x...x...x.', cymbal: 'x...............' },
+  },
+  // 風越吹越急，低音像心跳
+  typhoon: {
+    bpm: 148, beats: 4, root: 33, scale: MINOR, swing: 0, lead: 'brass',
+    chords: [0, 0, 5, 6, 0, 0, 3, 4, 5, 6, 0, 0, 5, 6, 4, 4],
+    melody: [
+      'A4 C5 E5 A5 - G5 E5 -', 'A4 C5 E5 B5 - A5 E5 -', 'C6 - A5 F5 - A5 C6 -', 'B5 - G5 D5 - G5 B5 -',
+      'A5 A5 . A5 C6 B5 A5 G5', 'E5 - - A4 C5 E5 - -', 'D5 F5 A5 D6 - C6 A5 -', 'B5 - - G5 E5 - - -',
+      'A5 - - C6 - - A5 -', 'B5 - - D6 - - B5 -', 'C6 - B5 A5 - E5 - -', 'A5 - - - . E5 G5 A5',
+      'C6 C6 . A5 F5 . A5 C6', 'D6 D6 . B5 G5 . B5 D6', 'E6 - - B5 - - G5 -', 'E5 - - - . E5 D5 B4',
+    ],
+    bass: 'rr.rr.r.rr.rr.5.', comp: '....x..x....x...',
+    drums: { kick: 'x..x..x.x..x..x.', snare: '....x.......x..x', hat: '..x...x...x...x.' },
+  },
+  // 口哨和火車過枕木的節奏
+  railway: {
+    bpm: 118, beats: 4, root: 38, scale: MAJOR, swing: 0.3, lead: 'whistle',
+    chords: [0, 0, 3, 0, 5, 3, 4, 4, 0, 0, 3, 0, 1, 4, 0, 0],
+    melody: [
+      'D5 - F#5 A5 - B5 A5 -', 'F#5 - A5 D6 - B5 A5 -', 'B5 - D6 B5 - A5 F#5 -', 'A5 - - - F#5 E5 D5 -',
+      'B4 - D5 F#5 - A5 B5 -', 'B5 - A5 G5 - D5 B4 -', 'E5 - A5 - C#6 - B5 -', 'A5 - - - . A4 B4 C#5',
+      'D6 - - A5 - - F#5 -', 'A5 B5 A5 F#5 D5 - - -', 'D6 - - B5 - - G5 -', 'A5 - F#5 E5 F#5 - - -',
+      'G5 - B5 E6 - D6 B5 -', 'A5 - C#6 E6 - C#6 A5 -', 'D6 - A5 F#5 A5 - D6 -', 'D6 - - - . . . .',
+    ],
+    bass: 'r.....5.r.....5.', comp: '....x.......x...',
+    drums: { kick: 'x.......x.......', snare: '....x.......x...', hat: 'x.xxx.xxx.xxx.xx' },
+  },
+  // 溫泉旅館的那卡西，三味線慢慢彈
+  onsen: {
+    bpm: 92, beats: 4, root: 35, scale: MINOR, swing: 0.15, lead: 'pluck',
+    chords: [0, 0, 3, 0, 5, 3, 4, 0, 3, 0, 5, 2, 3, 4, 0, 0],
+    melody: [
+      'F#5 - G5 F#5 - D5 C#5 B4', 'D5 - C#5 B4 F#4 - - -', 'G4 - B4 C#5 D5 - E5 -', 'F#5 - - - D5 C#5 B4 -',
+      'G5 - F#5 G5 B5 - G5 -', 'G5 - F#5 E5 - D5 B4 -', 'C#5 - D5 C#5 A4 - F#4 -', 'B4 - - - . F#5 G5 A5',
+      'B5 - - G5 - E5 G5 -', 'F#5 - - D5 - B4 D5 -', 'G5 - B5 D6 - B5 G5 -', 'A5 - - F#5 - - D5 -',
+      'E5 - G5 F#5 E5 - D5 -', 'C#5 - E5 D5 C#5 - A4 -', 'B4 C#5 D5 F#5 G5 F#5 D5 C#5', 'B4 - - - . . . .',
+    ],
+    bass: 'r.....5.r...5...', comp: '..x...x...x...x.',
+    drums: { kick: 'x.......x.x.....', wood: 'x..x..x.....x...', hat: '..x...x...x...x.' },
   },
 };
 

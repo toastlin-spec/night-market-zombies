@@ -28,12 +28,11 @@ describe('捕手', () => {
   const [open, shut] = FIELD.monsters.catcher.guard!;
 
   it('舉起手套時子彈打不痛，也不會斷連擊；放下來才打得進去', () => {
-    const g = make({ combo: { steps: [5, 15] } });
+    const g = make({ combo: { steps: [5, 15] }, monsters: { ...FIELD.monsters, catcher: { ...FIELD.monsters.catcher, pace: 0 } } });
     const t = g.spawn('catcher', { x: 0, dist: 1.8 });
-    t.walk = { path: [{ x: 0, y: 0, dist: 1.8 }, { x: 0, y: 0, dist: 1.8 }], leg: 0 };
     const full = t.hp;
     t.age = open + 0.01;
-    const stay = () => { t.walk!.leg = 0; return at(t); };
+    const stay = () => at(t);
     const ev = run(g, shut - 0.05, stay);
     expect(t.hp).toBe(full);
     expect(of(ev, 'hit').length).toBeGreaterThan(2);

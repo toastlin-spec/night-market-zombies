@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SCENES, type SceneId } from '../src/config';
 import { DEX_IDS } from '../src/config/dex';
 import { FEAT_IDS, FEATS } from '../src/config/feats';
 import { SHOP } from '../src/config/shop';

@@ -14,14 +14,14 @@ export interface Beat {
   level: number;
 }
 interface Lamp { img: Phaser.GameObjects.Image; turn: number }
-interface Sign { x: number; y: number; w: number; h: number; color: number }
+interface Sign { turn: number; x: number; y: number; w: number; h: number; color: number }
 interface Spark { x: number; y: number; vx: number; vy: number; age: number; life: number; color: number; size: number }
 interface Shell { x: number; y: number; to: number; speed: number; color: number; big: number }
 interface Paper { x: number; y: number; speed: number; phase: number; color: number; size: number }
 
 const COLORS = [0xff6b9a, 0xffd93b, 0x7fe3ff, 0x9dff8a, 0xc79bff, 0xff9d5a];
 const INK = 0x160a2c;
-const OUTDOORS: Record<SceneId, boolean> = { street: true, harbor: true, station: false, hill: true };
+const OUTDOORS: Record<SceneId, boolean> = { street: true, harbor: true, station: false, hill: true, stadium: true, typhoon: false, railway: true, onsen: true };
 /** 會下雨的場景；山城有天燈和煙火，不下雨 */
 const RAINY: Partial<Record<SceneId, boolean>> = { street: true, harbor: true };
 export const RAIN = { chance: 0.5, from: 12, to: 35, seconds: 25, fade: 2.5 };
@@ -34,6 +34,8 @@ export class Lights {
   calm = false;
   /** 雨多大，0 到 1；雨聲跟著變 */
   wet = 0;
+  /** 陣風的方向和強度，-1 到 1；雨跟著斜 */
+  gale = 0;
   private place: SceneId = 'street';
   private lamps: Lamp[] = [];
   private signs: Sign[] = [];
@@ -68,6 +70,8 @@ export class Lights {
 
   /** 換場景或改變大小後，從背景圖找出每盞燈和招牌在畫布上的位置 */
   scan(place: SceneId, density: number): void {
+    // 颱風夜從頭到尾都在下雨
+    if (place !== this.place) [this.rainIn, this.rainLeft] = [Infinity, place === 'typhoon' ? Infinity : 0];
     this.place = place;
     const seen = (r: DOMRect) => r.width > 0 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight;
     const lamps = [...document.querySelectorAll('#street circle[fill="url(#glow)"]')].map((el) => el.getBoundingClientRect()).filter(seen).sort((a, b) => b.width - a.width).slice(0, 30).sort((a, b) => a.left - b.left);
@@ -76,11 +80,14 @@ export class Lights {
       const lamp = (this.lamps[i] ??= { img: this.scene.add.image(0, 0, 'glow').setDepth(this.neon.depth), turn: i });
       lamp.img.setPosition((r.left + r.width / 2) * density, (r.top + r.height / 2) * density).setDisplaySize(r.width * density * 1.25, r.height * density * 1.25);
     });
-    this.signs = [...document.querySelectorAll('#street .sign')].map((el) => {
-      const board = el.previousElementSibling ?? el;
-      const box = el.parentElement!.getBoundingClientRect();
-      return { box, color: parseInt((board.getAttribute('fill') ?? '').slice(1), 16) || 0xffd93b };
-    }).filter(({ box }) => seen(box)).map(({ box, color }) => ({ x: box.left * density, y: box.top * density, w: box.width * density, h: box.height * density, color }));
+    // 沒有底板的字不算招牌
+    this.signs = [...document.querySelectorAll<SVGGElement>('#street rect + .sign')].filter((el) => seen(el.getBoundingClientRect())).map((el) => {
+      const board = el.parentElement as unknown as SVGGElement;
+      const [box, m] = [board.getBBox(), board.getScreenCTM()!];
+      const mid = new DOMPoint(box.x + box.width / 2, box.y + box.height / 2).matrixTransform(m);
+      const size = Math.hypot(m.a, m.b) * density;
+      return { x: mid.x * density, y: mid.y * density, w: box.width * size, h: box.height * size, turn: Math.atan2(m.b, m.a), color: parseInt((el.previousElementSibling!.getAttribute('fill') ?? '').slice(1), 16) || 0xffd93b };
+    });
     const beacon = document.querySelector('#street .beacon')?.getBoundingClientRect();
     this.beacon = beacon && { x: (beacon.left + beacon.width / 2) * density, y: (beacon.top + beacon.height / 2) * density };
   }
@@ -89,7 +96,7 @@ export class Lights {
   reset(playing: boolean): void {
     this.queue = [];
     this.papers = [];
-    this.rainLeft = 0;
+    this.rainLeft = this.place === 'typhoon' ? Infinity : 0;
     this.rainIn = playing && RAINY[this.place] && Math.random() < RAIN.chance ? between(RAIN.from, RAIN.to) : Infinity;
   }
 
@@ -139,16 +146,20 @@ export class Lights {
     faulty.left = this.calm ? 0 : Math.max(0, faulty.left - dt);
     this.signs.forEach((s, i) => {
       const line = Math.max(1.5 * density, s.w * 0.035);
-      const box = [s.x + line, s.y + line, s.w - line * 2, s.h - line * 2, s.w * 0.12] as const;
+      const box = [line - s.w / 2, line - s.h / 2, s.w - line * 2, s.h - line * 2, Math.min(s.w, s.h) * 0.12] as const;
+      // 歪掉的招牌，外框跟著歪
+      const at = (draw: () => void) => { this.neon.save(); this.neon.translateCanvas(s.x, s.y); this.neon.rotateCanvas(s.turn); draw(); this.neon.restore(); };
       // 接觸不良：暗兩下
       if (faulty.left > 0 && faulty.index === i && Math.sin(faulty.left * Math.PI * 5) > 0.2) {
-        this.neon.fillStyle(INK, 0.45).fillRoundedRect(...box);
+        at(() => this.neon.fillStyle(INK, 0.45).fillRoundedRect(...box));
         return;
       }
       const lit = this.calm ? 0.5 : now * ((this.beats + i) % 3 === 0 ? 1 : 0.3) * (0.55 + 0.15 * Math.min(3, level));
       if (lit < 0.04) return;
-      this.neon.lineStyle(line * 3.2, s.color, lit * 0.45).strokeRoundedRect(...box);
-      this.neon.lineStyle(line, 0xfff8e0, lit).strokeRoundedRect(...box);
+      at(() => {
+        this.neon.lineStyle(line * 3.2, s.color, lit * 0.45).strokeRoundedRect(...box);
+        this.neon.lineStyle(line, 0xfff8e0, lit).strokeRoundedRect(...box);
+      });
     });
   }
 
@@ -169,17 +180,20 @@ export class Lights {
     else if ((this.rainIn -= passed) <= 0) [this.rainIn, this.rainLeft] = [Infinity, RAIN.seconds];
     this.wet = Phaser.Math.Clamp(this.wet + (this.rainLeft > 0 ? dt : -dt) / RAIN.fade, 0, 1);
     if (this.wet <= 0) return;
-    const want = Math.round(Math.min(130, (width * height) / (density * density) / 6500));
+    const storm = this.place === 'typhoon';
+    const want = Math.round(Math.min(130, (width * height) / (density * density) / (storm ? 5000 : 6500)));
+    // 雨往左斜；颱風夜斜得多，陣風往右吹時反過來
+    const lean = storm ? 0.3 - this.gale * 0.55 : 0.1;
     while (this.drops.length < want) this.drops.push({ x: Math.random() * width * 1.1, y: Math.random() * height, speed: between(1.5, 2.3) });
     this.drops.length = want;
     this.front.fillStyle(0x203a6a, this.wet * 0.1).fillRect(0, 0, width, height);
     this.front.lineStyle(1.7 * density, 0xcfe6ff, 0.4 * this.wet);
     for (const d of this.drops) {
       d.y += d.speed * height * dt;
-      d.x -= d.speed * height * 0.1 * dt;
+      d.x -= d.speed * height * lean * dt;
       const tall = d.speed * height * 0.022;
-      this.front.lineBetween(d.x, d.y, d.x + tall * 0.1, d.y - tall);
-      if (d.y > height) [d.x, d.y] = [Math.random() * width * 1.1, -tall];
+      this.front.lineBetween(d.x, d.y, d.x + tall * lean, d.y - tall);
+      if (d.y > height) [d.x, d.y] = [Math.random() * width + (lean * height) / 2 + (Math.random() - 0.5) * Math.abs(lean) * height, -tall];
     }
     // 地上的水花
     this.front.lineStyle(1.4 * density, 0xcfe6ff, 0.35 * this.wet);

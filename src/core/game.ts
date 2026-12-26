@@ -414,6 +414,11 @@ export class Game {
     return !this.config.gust || this.train?.stage !== 'open' ? 0 : this.gusts % 2 ? 1 : -1;
   }
 
+  /** 預告中的下一陣風往哪一邊吹；沒有在預告是 0 */
+  get breeze(): -1 | 0 | 1 {
+    return !this.config.gust || this.train?.stage !== 'arrive' ? 0 : this.gusts % 2 ? -1 : 1;
+  }
+
   /** 陣風：地上的怪被吹到同一邊擠成一堆，雨傘人飄起來 */
   private blow(t: Target, { push, lift, drop }: NonNullable<GameConfig['gust']>): void {
     if (t.pace !== undefined || !isMonster(t.kind)) return;
@@ -670,7 +675,8 @@ export class Game {
       shocked = true;
       this.shock(player, target);
     }
-    if (landed || player.ally) return;
+    // 開關打開的那一刻手通常還按著，不算射空
+    if (landed || player.ally || this.springs?.covers(input.u, input.v, this.config.aimRadius)) return;
     const { times } = player.combo;
     const count = player.combo.miss();
     if (count > 0 && times > 1) this.events.push({ type: 'combo', player: player.index, times: 1, count });

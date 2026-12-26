@@ -22,6 +22,10 @@ const LEADS: Record<Tune['lead'], Sing> = {
   accordion: { waves: [['sawtooth', -7], ['sawtooth', 7]], volume: 0.1, attack: 0.03, cutoff: 1900 },
   pulse: { waves: [['sawtooth', -4], ['square', 4]], volume: 0.075, attack: 0.005, cutoff: 3000, pluck: true },
   flute: { waves: [['sine', 0], ['triangle', 0]], volume: 0.105, attack: 0.045, cutoff: 4200, vibrato: 14 },
+  organ: { waves: [['square', 0], ['sine', 1200], ['triangle', -1200]], volume: 0.062, attack: 0.012, cutoff: 3400 },
+  brass: { waves: [['sawtooth', -5], ['sawtooth', 5]], volume: 0.085, attack: 0.018, cutoff: 2300 },
+  whistle: { waves: [['sine', 0], ['sine', 3]], volume: 0.085, attack: 0.05, cutoff: 5000, vibrato: 18 },
+  pluck: { waves: [['sawtooth', 0], ['triangle', 2]], volume: 0.12, attack: 0.003, cutoff: 1700, pluck: true },
 };
 const PARTS: Partial<Record<Note['voice'], Sing>> = {
   high: { waves: [['sine', 0]], volume: 0.075, attack: 0.02, cutoff: 6000 },

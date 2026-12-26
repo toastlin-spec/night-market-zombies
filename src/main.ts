@@ -18,16 +18,20 @@ import { load, save } from './storage';
 import { Sound } from './view/audio';
 import { boardEntries, dayOf, featNames, showDaily, showFeats } from './view/board';
 import { amount, Book } from './view/book';
-import { $, Hud, type Tally } from './view/hud';
+import { $, Hud, NEW, type Tally } from './view/hud';
 import { layoutFor, toAim, toScreen } from './view/layout';
 import { Lobby, type Link } from './view/lobby';
 import { StreetScene } from './view/scene';
 import { paceOf, type Mood } from './view/score';
 import { drawHarbor } from './view/harbor';
 import { drawHill } from './view/hill';
+import { drawOnsen } from './view/onsen';
+import { drawRailway } from './view/railway';
+import { drawStadium } from './view/stadium';
 import { drawStation } from './view/station';
 import { drawStreet, streetViewBox } from './view/street';
 import { Tempo } from './view/tempo';
+import { drawTyphoon } from './view/typhoon';
 import { createArt, FONT } from './view/textures';
 
 const STEP = 1000 / TICKS_PER_SECOND;
@@ -41,9 +45,23 @@ const BOOKS: Page[] = ['shop', 'dex', 'daily', 'feats'];
 const newTally = () => Object.fromEntries([...Object.keys(CONFIG.monsters), 'crate'].map((kind) => [kind, 0])) as Tally;
 
 const PLACES = Object.keys(SCENES) as SceneId[];
-const BACKDROPS: Record<SceneId, () => string> = { street: drawStreet, harbor: drawHarbor, station: drawStation, hill: drawHill };
+const BACKDROPS: Record<SceneId, () => string> = { street: drawStreet, harbor: drawHarbor, station: drawStation, hill: drawHill, stadium: drawStadium, typhoon: drawTyphoon, railway: drawRailway, onsen: drawOnsen };
 /** 夜市大街沿用只有一個場景時的名稱，舊紀錄才會留著 */
-const BEST_KEYS: Record<SceneId, string> = { street: 'best', harbor: 'best.harbor', station: 'best.station', hill: 'best.hill' };
+const BEST_KEYS: Record<SceneId, string> = { street: 'best', harbor: 'best.harbor', station: 'best.station', hill: 'best.hill', stadium: 'best.stadium', typhoon: 'best.typhoon', railway: 'best.railway', onsen: 'best.onsen' };
+/** 選單一次放四張場景卡片，用旁邊的按鈕換另外四張 */
+const TRIPS: { name: string; places: SceneId[] }[] = [
+  { name: '夜市一帶', places: ['street', 'harbor', 'station', 'hill'] },
+  { name: '出遊去', places: ['stadium', 'typhoon', 'railway', 'onsen'] },
+];
+/** 換局、陣風和小火車要來之前的聲音 */
+const CALLS: Partial<Record<SceneId, 'inning' | 'gust' | 'whistle'>> = { stadium: 'inning', typhoon: 'gust', railway: 'whistle' };
+/** 第一次到新場景時說明那裡特別的玩法 */
+const INTRO: Partial<Record<SceneId, string>> = {
+  stadium: '捕手舉起手套時打不動，等他放下來再打',
+  typhoon: '看箭頭，陣風會把殭屍吹成一堆',
+  railway: '小火車會載來一整排殭屍，守住棧橋',
+  onsen: '射紅色轉盤，熱水會把旁邊的殭屍沖飛',
+};
 const readBests = (prefix = '') => Object.fromEntries(PLACES.map((id) => [id, Number(load(prefix + BEST_KEYS[id])) || 0])) as Record<SceneId, number>;
 /** 雙人的紀錄是兩個人合計，和單人分開記 */
 const DUO_KEY = 'duo.';
@@ -101,6 +119,8 @@ class App {
   private reached = false;
   /** 選了第幾張強化，下一格交給規則 */
   private pick: number | undefined;
+  /** 選單正在看哪一頁場景 */
+  private trip = 0;
   /** 從哪裡打開兌獎所這幾頁，返回時回去 */
   private from: 'title' | 'result' = 'title';
   private readonly book: Book;
@@ -119,6 +139,7 @@ class App {
     scene.onFrame = (delta) => this.frame(delta);
 
     for (const id of PLACES) $(`go-${id}`).addEventListener('click', () => { this.today = undefined; this.travel(id); this.start(this.invite()); });
+    this.watchTrips();
     $('daily-go').addEventListener('click', () => { this.room?.leave(); this.today = dailyOf(dayOf()); this.travel(this.today.place, false); this.start(); });
     for (const [id, party] of [['party-solo', 'solo'], ['party-duo', 'far'], ['room-here', 'here'], ['room-back', 'far']] as const) $(id).addEventListener('click', () => this.choose(party));
     $('room-open').addEventListener('click', () => this.room?.open());
@@ -262,6 +283,36 @@ class App {
     this.hud.best(duo ? this.bestDuo : this.best, this.place);
   }
 
+  /** 換到選單的另一頁場景 */
+  private turnTo(trip: number): void {
+    this.trip = trip;
+    const other = TRIPS[1 - trip]!;
+    TRIPS.forEach(({ places }, i) => { for (const id of places) $(`go-${id}`).hidden = i !== trip; });
+    const flip = $('flip');
+    flip.querySelector('span')!.textContent = other.name;
+    flip.setAttribute('aria-label', `看另外四個場景：${other.name}`);
+    $('cards').classList.toggle('away', trip === 1);
+    flip.classList.toggle('new', other.places.some((id) => NEW.has(id) && !this.profile.places.includes(id)));
+  }
+
+  /** 按旁邊的按鈕、在卡片上左右滑，或按左右鍵都能換頁 */
+  private watchTrips(): void {
+    const cards = $('cards');
+    $('flip').addEventListener('click', () => this.turnTo(1 - this.trip));
+    let from: { x: number; y: number } | undefined;
+    cards.addEventListener('touchstart', (e) => { const t = e.touches[0]!; from = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : undefined; }, { passive: true });
+    cards.addEventListener('touchend', (e) => {
+      const t = e.changedTouches[0]!;
+      if (!from) return;
+      const [dx, dy] = [t.clientX - from.x, t.clientY - from.y];
+      from = undefined;
+      if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.6 || (dx < 0) === (this.trip === 1)) return;
+      // 滑動之後不要再觸發卡片的 click
+      e.preventDefault();
+      this.turnTo(1 - this.trip);
+    });
+  }
+
   /** 選單背後的街道：只有殭屍走動，沒人開槍，也就不會有補給。 */
   private backdrop(): Game {
     return new Game({ seed: Date.now(), config: SCENES[this.place] });
@@ -302,7 +353,11 @@ class App {
     if (today) {
       this.hud.goal(today.goal);
       this.hud.note(`${RULES[today.rule].name}！拿到 ${today.goal} 張就達標`, 3);
-    } else this.hud.best(this.duo ? this.bestDuo : this.best, this.place);
+    } else {
+      this.hud.best(this.duo ? this.bestDuo : this.best, this.place);
+      const intro = INTRO[this.place];
+      if (intro && !this.profile.places.includes(this.place)) this.hud.note(intro, 5);
+    }
     this.game.drainEvents();
     this.lag = 0;
     this.tempo.reset();
@@ -456,6 +511,7 @@ class App {
     $('result').hidden = mode !== 'result';
     for (const id of BOOKS) $(id).hidden = mode !== id;
     if (mode === 'title') {
+      this.turnTo(TRIPS.findIndex(({ places }) => places.includes(this.place)));
       this.book.entries();
       boardEntries(this.profile, this.unseen);
       this.showParty();
@@ -575,14 +631,16 @@ class App {
       switch (e.type) {
         case 'shot': this.hasFired[e.player] = true; sound.play(e.weapon); break;
         case 'empty': sound.play('empty'); break;
-        case 'hit': sound.play(e.weak ? 'weak' : 'hit'); break;
+        case 'hit': sound.play(e.blocked ? 'block' : e.weak ? 'weak' : 'hit'); break;
         case 'spawn':
           if (this.toldWeak || !isMonster(e.kind) || !CONFIG.monsters[e.kind].weak) break;
           this.toldWeak = true;
           this.hud.note('打大怪身上的靶心，傷害兩倍', 3);
           break;
         case 'kill': this.tally[e.kind]++; if (!theirs) this.meet(e.kind); sound.play(e.tickets >= 4 ? 'bigKill' : 'kill'); break;
-        case 'explode': sound.play(e.small ? 'cracker' : 'explode'); break;
+        case 'explode': sound.play(e.steam ? 'geyser' : e.small ? 'cracker' : 'explode'); break;
+        case 'valve': if (e.stage !== 'ready') sound.play('valve'); break;
+        case 'caught': sound.play('caught'); break;
         case 'open': this.tally.crate++; if (e.reward === 'ammo') sound.play('ammo'); break;
         case 'weapon':
           if (e.weapon === 'pistol') break;
@@ -598,6 +656,9 @@ class App {
         case 'train':
           if (this.place === 'hill') {
             if (e.stage === 'open') sound.play('sky');
+          } else if (this.place !== 'station') {
+            const call = CALLS[this.place];
+            if (call && e.stage === 'arrive') sound.play(call);
           } else if (e.stage !== 'away') sound.play(({ arrive: 'trainIn', open: 'trainOpen', leave: 'trainOut' } as const)[e.stage]);
           break;
         case 'boss':
@@ -739,7 +800,7 @@ class App {
 async function boot(): Promise<void> {
   $('street').innerHTML = drawStreet();
   // 字型載不到就用系統字型，不讓玩家乾等
-  const font = document.fonts.load(FONT.replace('%', '40'), '+0123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成射氣球收攤大獎冰算命仙登場煙火砲擊×斷了！五管爆米花雷雨剉跨年武器進化弱點').catch(() => undefined);
+  const font = document.fonts.load(FONT.replace('%', '40'), '+0123456789發機關槍散彈閃電狂熱導連環爆珍奶魔王擊破任務完成射氣球收攤大獎冰算命仙登場煙火砲擊×斷了！五管爆米花雷雨剉跨年武器進化弱點換局被抓到').catch(() => undefined);
   await Promise.race([font, new Promise((done) => setTimeout(done, 2500))]);
   const art = await createArt();
   const scene = new StreetScene(art);

@@ -1,22 +1,27 @@
 import * as Phaser from 'phaser';
 import { CONFIG, SCENES, type SceneId, type TargetKind } from '../config';
-import { Dragon, Gallery, Octopus, Seer, TeaBoss } from '../core/boss';
+import { RAIL } from '../config/railway';
+import { Dragon, Egg, Gallery, Octopus, Seer, TeaBoss } from '../core/boss';
 import type { Game } from '../core/game';
 import { isBig, isMonster, project, WAIST } from '../core/geometry';
 import { advance } from '../core/route';
 import type { Aim, GameEvent, Spot, Target } from '../core/types';
 import { BossView } from './boss';
 import { DragonView } from './dragon';
+import { Galleries } from './gallery';
 import { JackpotView } from './jackpot';
 import { Lights, type Beat } from './lights';
 import { OctopusView } from './octopus';
 import { drawBar, drawBolt, type Point } from './effects';
 import { Gunner, PLAYER_TINTS } from './gunner';
 import { layoutFor, toScreen, type Layout } from './layout';
+import { RailView } from './rail';
 import { characterKey, CRATES, framesOf, isProp, skinIndex, type ArtKind } from './sprites';
 import { baseArt, turretArt } from './skins';
+import { SpringsView } from './springs';
 import { ART, BOSS_ART, label, SEAT_COLORS, WEAK_ART, type Art } from './textures';
 import { TrainView } from './train';
+import { WindView } from './wind';
 
 type Image = Phaser.GameObjects.Image;
 interface Actor {
@@ -40,6 +45,8 @@ interface Actor {
   zap: number;
   /** 舞獅往前撲時離地的程度，0 到 1 */
   hop: number;
+  /** 站在小火車上 */
+  ride: boolean;
 }
 interface Bit {
   img: Image;
@@ -89,9 +96,11 @@ export interface Frame {
 }
 
 const DEPTH = { train: 0.5, shadow: 1, street: 10, boss: 1900, fx: 2000, tracer: 2100, pop: 2200, turret: 2300, reticle: 2400, banner: 2500 };
-const WALK_FPS: Record<TargetKind, number> = { office: 5, rider: 10, gas: 4.5, fat: 3.6, crab: 13, puffer: 5, lady: 6, dog: 12, bomb: 5, taxi: 9, rugby: 5, seer: 3, tourist: 5, lantern: 2, miner: 4, cracker: 6, stilt: 5, lion: 4, crate: 6, airdrop: 0 };
+const WALK_FPS: Record<TargetKind, number> = { office: 5, rider: 10, gas: 4.5, fat: 3.6, crab: 13, puffer: 5, lady: 6, dog: 12, bomb: 5, taxi: 9, rugby: 5, seer: 3, tourist: 5, lantern: 2, miner: 4, cracker: 6, stilt: 5, lion: 4, crate: 6, airdrop: 0, catcher: 5, mascot: 4, umbrella: 5, sign: 6, boar: 6, squirrel: 9, bather: 5, barrel: 4.5 };
 /** 有腳的怪走路時上下起伏、左右搖晃；其他的不會 */
-const WADDLE = new Set<TargetKind>(['office', 'rider', 'gas', 'fat', 'puffer', 'lady', 'bomb', 'rugby', 'tourist', 'miner', 'cracker', 'stilt']);
+const WADDLE = new Set<TargetKind>(['office', 'rider', 'gas', 'fat', 'puffer', 'lady', 'bomb', 'rugby', 'tourist', 'miner', 'cracker', 'stilt', 'catcher', 'mascot', 'umbrella', 'bather', 'barrel']);
+/** 飛在半空中的怪，影子留在地上 */
+const FLYING = new Set<TargetKind>(['airdrop', 'lantern', 'umbrella', 'sign', 'squirrel']);
 /** 算命仙畫得比原圖大，才有魔王的樣子；大隻的怪頭上標出張數 */
 const SEER_SIZE = 1.22;
 const valueOf = (kind: TargetKind) => (isMonster(kind) && kind !== 'seer' && CONFIG.monsters[kind].tickets >= 4 ? CONFIG.monsters[kind].tickets : 0);
@@ -102,7 +111,7 @@ const FIREWORK_TINTS = [0xff6b9a, 0xffd93b, 0x7fe3ff, 0x9dff8a, 0xc79bff];
 /** 漁港右側的怪從水裡爬上岸：橫向位置在這段範圍內時，身體有一部分還在岸邊下方 */
 const SHORE = { from: 500, to: CONFIG.side.x };
 /** 遠處的怪染上的霧光顏色 */
-const HAZE: Record<SceneId, [number, number, number]> = { street: [0xdc, 0xc0, 0xe8], harbor: [0xb4, 0xdc, 0xe6], station: [0xe2, 0xd8, 0xf2], hill: [0xe8, 0xc4, 0xc8] };
+const HAZE: Record<SceneId, [number, number, number]> = { street: [0xdc, 0xc0, 0xe8], harbor: [0xb4, 0xdc, 0xe6], station: [0xe2, 0xd8, 0xf2], hill: [0xe8, 0xc4, 0xc8], stadium: [0xc6, 0xe2, 0xd2], typhoon: [0xa8, 0xc8, 0xd4], railway: [0xe6, 0xc2, 0xd0], onsen: [0xc4, 0xd0, 0xee] };
 const ICE_TINT = 0xa8dcff;
 
 /** 只負責把核心的狀態和事件畫出來，不做任何規則判斷。 */
@@ -137,6 +146,11 @@ export class StreetScene extends Phaser.Scene {
   private octopus!: OctopusView;
   private dragon!: DragonView;
   private jackpot!: JackpotView;
+  /** 第十二階段的四隻魔王 */
+  private galleries!: Galleries;
+  private rail!: RailView;
+  private springs!: SpringsView;
+  private wind!: WindView;
   private mates: { img: Image; recoil: number }[] = [];
   private bolts: Bolt[] = [];
   private bits: Bit[] = [];
@@ -152,7 +166,7 @@ export class StreetScene extends Phaser.Scene {
   }
 
   create(): void {
-    const walkers = new Set([...Object.keys(CONFIG.monsters), ...Object.values(CRATES), 'airdrop']);
+    const walkers = new Set([...Object.keys(CONFIG.monsters), ...Object.values(CRATES), 'airdrop', ...Object.values(SCENES).map((s) => s.boss.kind)]);
     for (const [key, canvas] of this.art) if (!walkers.has(key.split('-')[0]!)) this.textures.addCanvas(key, canvas);
     this.loadWalkers();
     this.fair = new Lights(this, { back: DEPTH.train - 0.4, front: DEPTH.boss - 1 });
@@ -164,6 +178,12 @@ export class StreetScene extends Phaser.Scene {
     this.octopus = new OctopusView(this, DEPTH.boss);
     this.dragon = new DragonView(this, DEPTH.boss);
     this.jackpot = new JackpotView(this, DEPTH.boss);
+    this.galleries = new Galleries(this, DEPTH.boss);
+    const steam = (x: number, y: number, s: number) => this.burst('smoke', 1, x, y, s);
+    // 車子在站在上面的殭屍後面，但在橋的前面
+    this.rail = new RailView(this, depthAt(RAIL.bridge.dist) - 0.5, steam);
+    this.springs = new SpringsView(this, depthAt, this.bars, steam);
+    this.wind = new WindView(this.add.graphics().setDepth(DEPTH.fx - 2));
     this.mates = SEAT_COLORS.map((_, i) => ({ img: this.add.image(0, 0, `turret-ally-${i}`).setOrigin(0.5, 200 / 256).setDepth(DEPTH.turret).setVisible(false), recoil: 0 }));
     this.onReady();
   }
@@ -227,6 +247,11 @@ export class StreetScene extends Phaser.Scene {
     this.bars.clear();
     this.fair.draw(this.layout, this.density, dt, this.beat, game.train?.stage === 'arrive', frozen);
     this.train.draw(this.place === 'station' ? game.train : undefined, this.layout, frozen ? 0 : lead);
+    this.rail.draw(this.place === 'railway' ? game.train : undefined, this.layout, frozen ? 0 : lead, frozen ? 0 : dt);
+    this.springs.draw(game.springs, this.layout, dt, this.calm);
+    if (game.config.gust) this.wind.draw(frozen ? 0 : game.wind, frozen || !armed ? 0 : game.breeze, this.layout, this.density, dt, this.calm);
+    else if (this.wind.power) this.wind.clear();
+    this.fair.gale = this.wind.power;
     const zones = active.map((g) => g.zone(game, this.layout));
     const caught = new Set(zones.flatMap((z) => z?.caught ?? []));
     for (const target of game.targets) this.drawTarget(game, target, frozen ? 0 : lead, dt, frozen, caught.has(target.id), armed);
@@ -236,6 +261,7 @@ export class StreetScene extends Phaser.Scene {
     this.octopus.draw(game.boss instanceof Octopus ? game.boss : undefined, this.layout, dt, armed);
     this.dragon.draw(game.boss instanceof Dragon ? game.boss : undefined, this.layout, dt, armed);
     this.jackpot.draw(game.jackpot, this.layout, dt, armed);
+    this.galleries.draw(game.boss, this.layout, dt, armed);
     this.drawMates(game, armed, dt);
     this.updateBits(dt);
     this.updateShake(dt);
@@ -267,6 +293,10 @@ export class StreetScene extends Phaser.Scene {
         }
         case 'hit': {
           const actor = this.actors.get(e.id);
+          if (e.blocked) {
+            if (actor) this.playBlock(actor.body);
+            break;
+          }
           if (actor) actor.hurt = 1;
           if (e.weak && actor?.weak?.visible) this.playWeak(actor.weak);
           break;
@@ -287,6 +317,10 @@ export class StreetScene extends Phaser.Scene {
           break;
         }
         case 'explode': {
+          if (e.steam) {
+            this.geyser(e);
+            break;
+          }
           const p = this.pointOf(e, 110);
           if (e.small) {
             // 光圈的大小就是燒到的範圍
@@ -393,14 +427,15 @@ export class StreetScene extends Phaser.Scene {
         }
         case 'boss':
           if (game.boss instanceof Seer) this.playSeer(e.stage);
-          else this.playBoss(e.stage, game.boss instanceof Octopus ? { u: 0, v: 130 } : game.boss instanceof Dragon ? game.boss.spot(-1) : undefined);
+          else this.playBoss(e.stage, this.galleries.center(game.boss) ?? (game.boss instanceof Octopus ? { u: 0, v: 130 } : game.boss instanceof Dragon ? game.boss.spot(-1) : undefined));
           break;
         case 'bossHit': {
           if (e.arm !== undefined && game.boss instanceof Gallery) {
             const { u, v } = game.boss.spot(e.arm);
             const p = toScreen(this.layout, u, v);
             const { k } = this.layout;
-            (game.boss instanceof Dragon ? this.dragon : this.octopus).hit();
+            if (!this.galleries.hit(game.boss)) (game.boss instanceof Dragon ? this.dragon : this.octopus).hit();
+            if (game.boss instanceof Egg) this.burst('shard', 9, p.x, p.y, k * 0.8, 0xf0cfa8);
             this.flash('bang', p.x, p.y, 1.1, 170);
             this.flash('ring', p.x, p.y, 0.7 * k, 260, 0.3);
             this.burst('spark', 9, p.x, p.y, k * 0.7);
@@ -416,6 +451,25 @@ export class StreetScene extends Phaser.Scene {
           if (e.tickets) this.popTickets(e.tickets, x + (Math.random() - 0.5) * 240 * scale, y - 500 * scale, scale, this.gunners[e.player]!);
           break;
         }
+        case 'valve': {
+          if (e.stage === 'ready' || !game.springs) break;
+          this.springs.hit(e.index);
+          const { u, v } = game.springs.spot(e.index);
+          const p = toScreen(this.layout, u, v);
+          this.flash('ring', p.x, p.y, 0.5 * this.layout.k, 240, 0.3, 0x7fe3ff);
+          this.burst('spark', 6, p.x, p.y, this.layout.k * 0.5);
+          break;
+        }
+        case 'caught': {
+          const { aim } = this.gunners[e.player]!;
+          this.shake = Math.max(this.shake, 0.6);
+          this.flash('ring', aim.x, aim.y, 1.1 * this.layout.k, 420, 0.2, 0xff4a3a);
+          this.pop('pop-caught', aim.x, aim.y - 60 * this.layout.k, 0.9, 800);
+          break;
+        }
+        case 'train':
+          if (this.place === 'stadium' && e.stage === 'arrive' && !game.boss.active) this.banner('pop-inning', this.clearLine(), this.layout.width > this.layout.height ? 0.26 : 0.55);
+          break;
         case 'mission':
           this.pop(`pop-mission-${e.tickets}`, this.gunners[e.player]!.stand.x, this.layout.height * (this.clearLine() + 0.01), 0.8, 1200);
           break;
@@ -479,6 +533,25 @@ export class StreetScene extends Phaser.Scene {
     if (this.time.now - this.lastWeak < 700) return;
     this.lastWeak = this.time.now;
     this.pop('pop-weak', x, y - 34 * this.layout.k, 0.55, 520);
+  }
+
+  /** 捕手用手套擋下來 */
+  private playBlock({ x, y, displayHeight, scaleY }: Image): void {
+    const at = y - displayHeight * 0.5;
+    this.flash('ring', x, at, scaleY * 0.8, 180, 0.4, 0xcfe6ff);
+    this.burst('spark', 3, x, at, scaleY, 0xcfe6ff);
+  }
+
+  /** 溫泉噴出來的水柱 */
+  private geyser(at: Spot): void {
+    const p = this.pointOf(at, 0);
+    const img = this.take('geyser').setOrigin(0.5, 1).setDepth(depthAt(at.dist) + 0.6).setPosition(p.x, p.y + 14 * p.s).setScale(p.s * 1.1, 0);
+    this.tweens.add({ targets: img, scaleY: p.s * 1.7, duration: 200, ease: 'Back.Out' });
+    this.tweens.add({ targets: img, scaleX: p.s * 1.7, scaleY: p.s * 1.2, alpha: 0, delay: 420, duration: 420, onComplete: () => this.give(img) });
+    this.flash('ring', p.x, p.y - 40 * p.s, 3 * p.s, 420, 0.1, 0x9fefff);
+    this.burst('drop', 16, p.x, p.y - 120 * p.s, p.s * 1.9);
+    this.burst('smoke', 12, p.x, p.y - 200 * p.s, p.s * 2.1);
+    this.shake = Math.min(1, this.shake + 0.3);
   }
 
   private playBoss(stage: 'enter' | 'tap' | 'broken' | 'gone', center: Aim | undefined): void {
@@ -651,17 +724,17 @@ export class StreetScene extends Phaser.Scene {
     if (!still) actor.phase += dt * WALK_FPS[t.kind] * (t.kind === 'rugby' ? game.paceOf(t) / game.config.monsters.rugby.pace! : 1);
     // 一個姿勢撐兩拍；舞獅撲出去時才換姿勢
     const leaping = game.leaping(t);
-    const frame = t.kind === 'lion' ? Number(leaping) : Math.floor(actor.phase / 2) % framesOf(actor.art);
+    const frame = t.kind === 'lion' || t.kind === 'boar' ? Number(leaping) : t.kind === 'catcher' && game.guarding(t) ? 2 : Math.floor(actor.phase / 2) % framesOf(actor.art);
     if (!isProp(actor.art)) actor.body.setTexture(characterKey(actor.art, actor.skin, frame));
     const step = WADDLE.has(t.kind) ? Math.sin((actor.phase / 2) * Math.PI) : 0;
     actor.hop = Math.max(0, actor.hop + (leaping && !still ? dt : -dt) * 5);
-    actor.hop = Math.min(1, actor.hop);
+    actor.hop = Math.min(t.kind === 'boar' ? 0.3 : 1, actor.hop);
     const up = (Math.abs(step) * 7 + actor.hop * 34) * size;
 
     actor.shown += dt;
     const show = Math.min(1, actor.shown / 0.35);
     const kick = actor.hurt * 0.1;
-    const sway = t.kind === 'airdrop' ? Math.sin(t.age * 2.2) * 0.07 : t.kind === 'lantern' ? Math.sin(t.age * 2 + t.look * 9) * 0.09 : step * 0.045;
+    const sway = t.kind === 'airdrop' ? Math.sin(t.age * 2.2) * 0.07 : t.kind === 'lantern' ? Math.sin(t.age * 2 + t.look * 9) * 0.09 : t.kind === 'sign' ? Math.sin(t.age * 3.4) * 0.14 : (t.y > 0 && t.kind === 'umbrella' ? Math.sin(t.age * 5) * 0.12 + this.wind.power * 0.16 : 0) + step * 0.045;
     // 河豚會變大，其他怪永遠是 1
     const spec = isMonster(t.kind) ? game.config.monsters[t.kind] : undefined;
     const fit = t.kind === 'seer' ? SEER_SIZE : spec ? t.w / spec.w : 1;
@@ -681,7 +754,7 @@ export class StreetScene extends Phaser.Scene {
       .setScale(full * (1 + kick), full * (1 - kick))
       .setRotation(sway)
       .setAlpha(show)
-      .setDepth(DEPTH.street + 1000 - t.dist * 100);
+      .setDepth(depthAt(t.dist));
     actor.zap = Math.max(0, actor.zap - dt * 5);
     if (actor.zap > 0) actor.body.setTint(0x160a2c).setTintMode(Phaser.TintModes.FILL);
     else if (actor.hurt > 0.7) actor.body.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
@@ -694,8 +767,8 @@ export class StreetScene extends Phaser.Scene {
       drawBar(this.bars, { x: p.x, y: p.y - (t.h + 34) * size }, 190 * size, t.hp / game.config.monsters.seer.hp);
     }
 
-    // 走在樓梯上的影子落在腳下，空投和天燈的影子落在地面
-    const lift = t.kind === 'airdrop' ? now.y : t.kind === 'lantern' ? now.y - (t.walk?.path[0]?.y ?? 0) : 0;
+    // 走在樓梯和火車上的影子落在腳下，空投和會飛的怪影子落在地面
+    const lift = t.kind === 'lantern' ? now.y - (t.walk?.path[0]?.y ?? 0) : FLYING.has(t.kind) ? now.y : 0;
     const ground = toScreen(this.layout, u, project(now.x, now.dist, now.y - lift, this.camera).v);
     actor.shadow.setPosition(ground.x, ground.y).setScale(size * (t.w / 110), size * 0.3).setAlpha(show * (lift > 0 ? 0.5 : 1) * Math.max(0, 1 - sunk * 4));
     actor.value?.setPosition(p.x, p.y - (t.kind === 'puffer' || t.walk ? t.h + 60 : 350) * size).setScale(Math.max(0.36 * this.layout.k, size * 0.72)).setAlpha(show).setDepth(actor.body.depth + 0.5);
@@ -743,6 +816,7 @@ export class StreetScene extends Phaser.Scene {
       ice: undefined,
       zap: 0,
       hop: 0,
+      ride: !!t.walk?.ride,
     };
     this.actors.set(t.id, actor);
     return actor;
@@ -782,9 +856,9 @@ export class StreetScene extends Phaser.Scene {
   }
 
   private leave(id: number): void {
-    const kind = this.actors.get(id)?.kind;
-    // 礦車開進坑道、天燈飄出畫面
-    if (this.place === 'hill' && (kind === 'crate' || kind === 'lantern')) return this.dismiss(id, 240);
+    const { kind, ride } = this.actors.get(id) ?? {};
+    // 礦車開進坑道、天燈和招牌飄出畫面、火車開走
+    if (ride || kind === 'sign' || (SCENES[this.place].routes && this.place !== 'station' && (kind === 'crate' || kind === 'lantern'))) return this.dismiss(id, 240);
     if (this.place === 'station' && kind !== 'airdrop') return this.dismiss(id, kind === 'seer' ? 500 : 260, kind === 'seer');
     const body = this.detach(id);
     if (!body) return;
@@ -930,6 +1004,9 @@ export class StreetScene extends Phaser.Scene {
     this.idle.push(img.setVisible(false));
   }
 }
+
+/** 越近的畫在越上面 */
+const depthAt = (dist: number) => DEPTH.street + 1000 - dist * 100;
 
 /** 越遠越染上場景的霧光 */
 function haze(s: number, [r, g, b]: [number, number, number]): number {

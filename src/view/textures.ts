@@ -2,6 +2,8 @@ import type { SpecialWeapon } from '../config';
 import { GUNS } from '../config/dex';
 import { drawOctopusArms, drawRocket, INK } from './characters';
 import { canvas, star } from './paint';
+import { drawBall, drawCar, drawEngine, drawGeyser, drawValve } from './props';
+import { EAVES, station } from './railway';
 import { turret } from './skins';
 import { loadSprites } from './sprites';
 
@@ -18,6 +20,10 @@ export const STALL_ART = { width: 632, height: 372, top: -98, scale: 1.6 };
 /** 氣球貼圖：半徑，以及圓心在貼圖中的高度比例 */
 export const BALLOON_ART = { radius: 48, center: 0.44 };
 export const BALLOON_COLORS = ['#ff4d6d', '#ffc53d', '#27c4c0', '#a45cff', '#ff8f5a'];
+/** 溫泉開關：轉盤中心在 (width / 2, center)，往下是水管 */
+export const VALVE_ART = { width: 132, height: 176, center: 66, scale: 1.5 };
+/** 高山小火車：left 是左緣，foot 是輪子底下 */
+export const RAIL_ART = { scale: 0.8, left: -10, width: 370, height: 326, foot: 316 };
 /** 三個隊友的座位顏色 */
 export const SEAT_COLORS = ['#5aa9ff', '#7ddf64', '#ff7486'];
 export const FONT = `900 %px "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif`;
@@ -186,6 +192,11 @@ export async function createArt(): Promise<Art> {
   const { width, height, top, scale } = OCTO_ART;
   box('octo-arms', drawOctopusArms(), -width / 2, top, width, height, scale);
   box('rocket', drawRocket(), -102.4, -110.4, 204.8, 204.8, 1.25);
+  box('baseball', drawBall(), 0, 0, 128, 128, 1.5);
+  box('valve', drawValve(), 0, 0, VALVE_ART.width, VALVE_ART.height, VALVE_ART.scale);
+  box('geyser', drawGeyser(), -6, -6, 172, 262, 1);
+  for (const [key, svg] of [['rail-car', drawCar()], ['rail-engine', drawEngine()]] as const) box(key, svg, RAIL_ART.left, 0, RAIL_ART.width, RAIL_ART.height, RAIL_ART.scale);
+  box('rail-eaves', station(1), EAVES.u, EAVES.v, EAVES.width, EAVES.height, 2);
   await Promise.all(jobs);
 
   art.set('glow', radial(256, [[0, 'rgba(255,250,214,1)'], [0.3, 'rgba(255,214,80,.95)'], [0.6, 'rgba(255,138,20,.55)'], [1, 'rgba(255,90,0,0)']]));
@@ -329,7 +340,7 @@ export async function createArt(): Promise<Art> {
     g.strokeStyle = '#5ab8ec';
     g.stroke();
   }));
-  for (const n of [4, 5, 6, 8]) art.set(`value-${n}`, label(String(n), 52 + n * 3, '#ffd93b'));
+  for (const n of [4, 5, 6, 7, 8]) art.set(`value-${n}`, label(String(n), 52 + n * 3, '#ffd93b'));
   for (let n = 1; n <= 9; n++) art.set(`pop-${n}`, n < 4 ? label(`+${n}`, 56, '#fff8e0') : label(`+${n}`, 80 + n * 3, '#ffd93b'));
   art.set('pop-ammo', label('+5 發', 60, '#ffc53d'));
   art.set('combo-2', label('連擊 ×2', 88, '#ffd93b'));
@@ -351,6 +362,8 @@ export async function createArt(): Promise<Art> {
   for (const n of [10, 20]) art.set(`pop-mission-${n}`, label(`任務完成 +${n}`, 88, '#9dff8a'));
   art.set('pop-stall', label('射氣球！', 104, '#ffd93b'));
   art.set('pop-gone', label('收攤！', 96, '#cdbdf0'));
+  art.set('pop-inning', label('換局！', 104, '#ffd93b'));
+  art.set('pop-caught', label('被抓到了！', 84, '#ff7a5c'));
   art.set('pop-chain', label('連環爆！', 88, '#ff8f5a'));
   return art;
 }

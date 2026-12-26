@@ -13,8 +13,8 @@ const shoot = ({ u, v }: Aim) => ({ u, v, trigger: true, coin: false });
 const hits = (g: Game) => of(g.drainEvents(), 'hit');
 
 describe('大怪弱點', () => {
-  it('張數標在頭上的大怪和礦工都有弱點，小怪和算命仙沒有', () => {
-    for (const [kind, spec] of Object.entries(monsters)) expect(!!spec.weak, kind).toBe(kind !== 'seer' && spec.hp > 4);
+  it('張數標在頭上的大怪和礦工都有弱點，小怪、算命仙和飛很快的招牌沒有', () => {
+    for (const [kind, spec] of Object.entries(monsters)) expect(!!spec.weak, kind).toBe(kind !== 'seer' && kind !== 'sign' && spec.hp > 4);
   });
 
   it.each(BIG)('%s：打中弱點扣兩倍，打中身體中央照舊', (kind) => {

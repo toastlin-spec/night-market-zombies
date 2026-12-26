@@ -6,8 +6,10 @@ import sheets from './sprites.json';
 
 /** 貼圖的種類：車站的箱子長了腳，山城的箱子裝在礦車上 */
 export type ArtKind = TargetKind | 'box' | 'cart';
+/** 走路只用前面幾格，後面的是特別的姿勢：捕手舉手套、山豬往前衝 */
+const STEPS: Partial<Record<ArtKind, number>> = { catcher: 2, boar: 1 };
 /** 每個場景的箱子長得不一樣 */
-export const CRATES: Record<SceneId, ArtKind> = { street: 'crate', harbor: 'crate', station: 'box', hill: 'cart' };
+export const CRATES: Record<SceneId, ArtKind> = { street: 'crate', harbor: 'crate', station: 'box', hill: 'cart', stadium: 'box', typhoon: 'crate', railway: 'box', onsen: 'box' };
 interface Sheet { frames: number; size: number; boxes: number[][] }
 const SHEETS: Record<string, Sheet> = sheets;
 
@@ -19,7 +21,7 @@ for (const id of Object.keys(SHEETS)) LOOKS.set(id.split('-')[0]!, (LOOKS.get(id
 export const isProp = (kind: ArtKind) => kind in PROPS;
 /** 這種怪有幾種長相 */
 export const looksOf = (kind: ArtKind) => (isProp(kind) ? 1 : LOOKS.get(kind)!);
-export const framesOf = (kind: ArtKind) => (isProp(kind) ? 1 : SHEETS[`${kind}-0`]!.frames);
+export const framesOf = (kind: ArtKind) => (isProp(kind) ? 1 : STEPS[kind] ?? SHEETS[`${kind}-0`]!.frames);
 /** 依 Target.look 挑一種長相 */
 export const skinIndex = (kind: ArtKind, look: number) => Math.min(looksOf(kind) - 1, Math.floor(look * looksOf(kind)));
 export const characterKey = (kind: ArtKind, skin: number, frame: number) => `${kind}-${skin}-${frame}`;
@@ -34,6 +36,12 @@ const NAMES: Record<string, string[]> = {
   'tako-0': ['tako', 'tako-dim'],
   'dragon-0': ['dragon', 'dragon-hurt'],
   'dragon-body': ['dragon-lit', 'dragon-dim'],
+  'pitcher-0': ['pitcher', 'pitcher-hurt'],
+  'storm-0': ['storm-eye', 'storm-eye-hurt'],
+  'storm-cloud': ['storm-cloud', 'storm-gap'],
+  'tree-0': ['tree-back', 'tree-face', 'tree-hurt'],
+  'egg-0': ['egg', 'egg-hurt'],
+  'egg-shell': ['egg-piece', 'egg-crack'],
 };
 
 /** 用 fetch 而不用 <img>：頁面放在沙盒框架裡時，<img> 畫過的畫布可能不准交給顯示卡。網路不穩時再試兩次 */

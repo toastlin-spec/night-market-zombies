@@ -4,9 +4,9 @@ import type { Mood } from './score';
 
 /** 音效全部即時合成，不需要音檔。瀏覽器規定要在點擊後才能出聲，所以由 unlock 建立。 */
 export type SoundName =
-  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework' | 'cracker' | 'sky' | 'shock' | 'trainIn' | 'trainOpen' | 'trainOut' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record' | 'combo' | 'comboLost' | 'offer' | 'perk' | 'buy' | 'feat' | 'weak' | 'evolve';
+  | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework' | 'cracker' | 'sky' | 'shock' | 'trainIn' | 'trainOpen' | 'trainOut' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record' | 'combo' | 'comboLost' | 'offer' | 'perk' | 'buy' | 'feat' | 'weak' | 'evolve' | 'block' | 'caught' | 'inning' | 'gust' | 'whistle' | 'valve' | 'geyser';
 
-const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25, tap: 0.04, shock: 0.12, cracker: 0.06, weak: 0.06 };
+const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25, tap: 0.04, shock: 0.12, cracker: 0.06, weak: 0.06, block: 0.06 };
 
 /** 整體音量，後面還有限幅器，不會破音 */
 const LOUDNESS = 0.8;
@@ -126,6 +126,13 @@ export class Sound {
       case 'hit': this.tone('triangle', 240, 120, 0.06, 0.22); break;
       case 'weak': this.tone('triangle', 240, 120, 0.06, 0.16); this.tone('sine', 1480, 2093, 0.09, 0.16); break;
       case 'evolve': [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => { this.tone('sawtooth', f, f, 0.16, 0.11, i * 0.07); this.tone('sine', f * 2, f * 2, 0.2, 0.08, i * 0.07); }); break;
+      case 'block': this.hiss(0.05, 1500, 500, 0.3); this.tone('triangle', 170, 120, 0.08, 0.3); break;
+      case 'caught': [196, 185].forEach((f, i) => this.tone('sawtooth', f, f * 0.94, 0.24, 0.16, i * 0.16)); break;
+      case 'inning': [349, 440, 523, 698, 523, 698].forEach((f, i) => { this.tone('square', f, f, i === 5 ? 0.4 : 0.13, 0.075, i * 0.12 + (i > 3 ? 0.08 : 0)); this.tone('sine', f * 2, f * 2, 0.13, 0.08, i * 0.12 + (i > 3 ? 0.08 : 0)); }); break;
+      case 'gust': this.hiss(2.6, 260, 2600, 0.34); this.tone('sine', 210, 520, 2.2, 0.05, 0.3); break;
+      case 'whistle': for (const at of [0, 0.42]) for (const f of [587, 740, 880]) this.tone('triangle', f, f * 1.03, at ? 0.7 : 0.3, 0.09, at); this.hiss(0.9, 5200, 3000, 0.12); break;
+      case 'valve': this.tone('square', 1175, 880, 0.08, 0.12); this.tone('triangle', 2350, 1760, 0.16, 0.12); break;
+      case 'geyser': this.hiss(1, 700, 5200, 0.6); this.tone('sine', 90, 240, 0.5, 0.35); break;
       case 'kill': this.tone('sine', 520, 980, 0.09, 0.2); this.hiss(0.06, 1200, 400, 0.12); break;
       case 'bigKill': [660, 880, 1175].forEach((f, i) => this.tone('triangle', f, f, 0.12, 0.2, i * 0.06)); break;
       case 'explode': this.hiss(0.55, 900, 60, 0.9); this.tone('sine', 130, 34, 0.45, 0.7); break;

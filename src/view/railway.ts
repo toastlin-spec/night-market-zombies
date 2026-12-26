@@ -1,3 +1,4 @@
+import { CONFIG } from '../config';
 import { RAIL } from '../config/railway';
 import { createRng } from '../core/rng';
 import { INK } from './characters';
@@ -55,8 +56,10 @@ function trestle(): string {
   return o + line(pt(-3400, dist, y + 18), pt(3400, dist, y + 18), INK, 20 / dist) + line(pt(-3400, dist, y + 20), pt(3400, dist, y + 20), '#cfc6d8', 9 / dist);
 }
 
-/** 小車站：木造站房、月台、站名牌 */
-function station(s: number): string {
+/** 站房會擋住火車的那一塊，另外畫一張蓋在火車上面。準星平面的座標，左右對稱 */
+export const EAVES = { u: 380, v: -90, width: 600, height: 170 };
+/** 小車站：木造站房和月台 */
+export function station(s: number): string {
   const x = 690 * s;
   const [near, far] = [0.98, 1.72];
   const wood = '#9a6240';
@@ -96,10 +99,13 @@ export function drawRailway(): string {
   o += ground(rng);
   // 橋後面的樹林
   for (let i = 0; i < 9; i++) for (const s of [-1, 1]) o += cedar((430 + i * 330 + (i % 2) * 60) * s, 4 - (i % 3) * 0.25, 62 + ((i * 31) % 30), 620 + ((i * 83) % 260), i * 13);
-  o += trestle();
-  for (const s of [-1, 1]) o += cedar(tree.x * 1.62 * s, tree.dist + 0.12, 150, 760, s * 7 + 20);
-  for (const s of [-1, 1]) o += cedar(tree.x * 1.12 * s, tree.dist - 0.1, 92, 700, s * 11 + 40);
-  o += station(1) + station(-1);
+  // 兩側的神木在橋後面，火車才不會開進樹裡；大小照距離放大，看起來的位置不變
+  for (const [out, r, h, more] of [[1.62, 150, 760, 20], [1.12, 92, 700, 40]] as const) for (const s of [-1, 1]) {
+    const dist = bridge.dist + (out > 1.5 ? 0.24 : 0.12);
+    const k = dist / tree.dist;
+    o += cedar(tree.x * out * s * k, dist, r * k, CONFIG.camera.eye - (CONFIG.camera.eye - h) * k, s * 7 + more);
+  }
+  o += trestle() + station(1) + station(-1);
   // 站名牌
   for (const [x, d, name, color] of [[-500, 1.98, '神木站', '#2f7a55'], [505, 1.98, '海拔兩千', '#8a5a3a']] as const) {
     for (const dx of [-70, 70]) o += line(pt(x + dx, d), pt(x + dx, d, 250), INK, 22 / d) + line(pt(x + dx, d), pt(x + dx, d, 250), '#c98d4e', 12 / d);

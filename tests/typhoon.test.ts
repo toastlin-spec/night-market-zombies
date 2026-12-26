@@ -36,9 +36,10 @@ describe('陣風', () => {
   it('雨傘人飄起來，這時不往前走；風停了落地', () => {
     const g = make();
     const t = g.spawn('umbrella', { x: 0, dist: 3 });
-    run(g, 0.1 + gust.arrive, idle);
+    run(g, gust.arrive, idle);
     expect(t.y).toBe(0);
-    run(g, 0.2, idle);
+    expect(g.breeze).toBe(1);
+    run(g, 0.3, idle);
     const { dist } = t;
     run(g, 1.5, idle);
     expect(t.y).toBe(NIGHT.monsters.umbrella.float);
@@ -110,7 +111,7 @@ describe('颱風眼', () => {
   it('在遊戲裡跟著空隙打，擊破後亮一盞燈', () => {
     const g = make({ train: undefined, boss: { ...NIGHT.boss, every: 1 } });
     p(g).ledger.add('ammo', 'test', 50);
-    const ev = run(g, 12, () => ({ ...(g.boss instanceof Storm && g.boss.active && g.boss.open[0] || SKY), trigger: true, coin: false }));
+    const ev = run(g, 8, () => ({ ...(g.boss instanceof Storm && g.boss.active && g.boss.open[0] || SKY), trigger: true, coin: false }));
     expect(of(ev, 'boss').map((e) => e.stage)).toContain('broken');
     expect(of(ev, 'lamp')).toHaveLength(1);
   });
