@@ -1297,10 +1297,15 @@ async function roomPlay() {
   await until(b, () => !document.getElementById('wait').hidden);
   check(`${name}：一台暫停，另一台也停並說明`, (await b.textContent('#wait-text')) === '1P 暫停了，等一下就繼續', await b.textContent('#wait-text'));
   const stopped = await b.evaluate(() => window.app.game.time);
+  // 等的時候就按住，恢復後要能直接開槍
+  await b.mouse.move(640, 300);
+  await b.mouse.down();
   await wait(500);
   check(`${name}：停住時街道不會自己走`, (await b.evaluate(() => window.app.game.time)) === stopped);
   await a.click('#resume');
   await until(b, (t) => window.app.game.time > t + 1 && document.getElementById('wait').hidden, stopped);
+  check(`${name}：等的時候先按住，恢復後直接開槍`, await b.evaluate(() => window.app.game.players[1].sinceShot < 1));
+  await b.mouse.up();
   await until(a, () => window.app.match.net.marks.size >= 4);
   const equal = await same(a, b);
   check(`${name}：兩台每一次比對都相同`, equal.equal && equal.count >= 3 && !(await both(a, b, () => window.app.match.net.broken)).includes(true), JSON.stringify(equal));

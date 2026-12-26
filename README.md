@@ -7,7 +7,10 @@
 - **地下車站**：從斜上方看月台，列車進站開門就放出一批怪，還有炸彈頭、小黃司機、橄欖球員和會放電的算命仙
 - **山城燈會**：殭屍從長石階走下來，天燈怪打下來會燒到底下的怪，箱子坐著礦車經過，還有鞭炮人、高蹺人、舞獅，和要追著射的花燈龍
 
-**雙人同樂**：平板橫放或用電腦，兩個人左右各一座砲台一起打，結算比誰的彩票多。平板各用自己那半邊；電腦上 1P 用 WASD 和空白鍵，2P 用滑鼠（或方向鍵和 Enter）。
+**雙人同樂**：兩個人左右各一座砲台一起打，結算比誰的彩票多。
+
+- **兩台裝置**：平板（橫放）和筆電各開這個頁面，都登入能開它的 Claude 帳號。一台選「雙人同樂」按「開房間」，另一台會看到房號，按下去就加入；場景由開房間的人選。
+- **同一台**：平板各用自己那半邊；電腦上 1P 用 WASD 和空白鍵，2P 用滑鼠（或方向鍵和 Enter）。
 
 四個場景各有一首原創曲子，連擊越高樂器越多，魔王來了會變急；燈籠和招牌跟著拍子亮，還會下雨、放煙火。曲子由程式即時合成，暫停畫面可以只關音樂。
 
@@ -40,7 +43,7 @@ npm run build      # 打包到 dist/
 ```bash
 npx vite build --mode test --outDir testbuild && npx vite preview --outDir testbuild --port 4179
 node scripts/play.mjs http://localhost:4179/ shots
-# 只跑其中一組：最後加上 cards、book、daily、rules、feel、pages、play、special、harbor、station、hill、duo 或 music
+# 只跑其中一組：最後加上 cards、book、daily、rules、feel、pages、play、special、harbor、station、hill、duo、room 或 music
 ```
 
 - `src/core/`：規則，不認得畫面，可單獨測試（`route.ts` 路線、`train.ts` 列車、`rocket.ts` 導彈、`boss.ts` 魔王、`mission.ts` 任務、`jackpot.ts` 大獎、`ally.ts` 隊友、`combo.ts` 連擊、`perks.ts` 三選一強化）
@@ -48,4 +51,5 @@ node scripts/play.mjs http://localhost:4179/ shots
 - `src/profile.ts`：錢包、外觀、圖鑑、成就和集點卡的存檔；`src/feats.ts` 看著一局發生的事，累計成就的數字
 - `src/view/`：角色圖（`sprites.ts`）、街道（`street.ts`）、漁港（`harbor.ts`）、車站（`station.ts`、`train.ts`）、山城（`hill.ts`、`dragon.ts`）、砲台外觀和隊友服裝（`skins.ts`）、強化的牌（`cards.ts`）、兌獎所和圖鑑（`book.ts`）、每日挑戰和成就（`board.ts`）、停格和慢動作（`tempo.ts`）、玩家的砲台和準星（`gunner.ts`）、音樂（`score.ts` 決定哪一格出哪些音、`band.ts` 合成）、燈光天氣和煙火（`lights.ts`）、魔王、特效、計分板、音效
 - `public/art/`：角色圖，用 Nano Banana 繪製。清單和提示詞在 `scripts/art/characters.json`，換圖的步驟在 `scripts/art.py` 開頭
+- `src/net/`：兩台一起玩。兩台各跑一份一樣的遊戲，只交換操作（`code.ts` 打包操作、`lockstep.ts` 逐格同步、`match.ts` 一局、`room.ts` 開房間和加入、`line.ts` 連線）。規則裡的三角函數和距離要用 `src/core/calc.ts`，不能用 `Math.sin`、`Math.cos`、`Math.hypot`，不同瀏覽器算出來才會一樣
 - `src/input/`：滑鼠、觸控、鍵盤（`desk.ts` 分給兩個人）
