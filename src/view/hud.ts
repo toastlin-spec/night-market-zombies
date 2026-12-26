@@ -1,6 +1,6 @@
 import { CONFIG, SCENES, type BossKind, type MonsterKind, type PerkId, type SceneId } from '../config';
 import { DEX } from '../config/dex';
-import type { Game } from '../core/game';
+import type { Game, Player } from '../core/game';
 import type { MissionItem } from '../core/mission';
 import type { Offer } from '../core/perks';
 import { cardsHtml, perkIcon, perkName, perkText } from './cards';
@@ -31,21 +31,45 @@ export interface Result {
   tally: Tally;
   /** 這一局第一次打倒的怪 */
   fresh: ReadonlySet<string>;
+  /** 雙人時兩個人各自的成績；單人是空的 */
+  each: readonly { tickets: number; combo: number }[];
 }
+
+interface Note { text: string; left: number }
+/** 一位玩家的計分板；id 是頁面元件的名稱，2P 的後面多了 -2 */
+interface Side {
+  index: number;
+  id: (name: string) => string;
+  items: MissionItem[];
+  /** 雙人時只給這個人看的短訊 */
+  notes: Note[];
+}
+const CROWN = '<svg class="crown" viewBox="0 0 48 34" aria-label="張數比較多"><path d="M4 30L2 8l12 10L24 3l10 15L46 8l-2 22Z" fill="#ffd93b" stroke="#160a2c" stroke-width="3" stroke-linejoin="round"/></svg>';
+/** 觸控裝置沒有滑鼠，操作說明不同 */
+const TOUCH = matchMedia('(hover: none)').matches;
+const HOW = TOUCH ? ['按住左半邊就能射擊', '按住右半邊就能射擊'] : ['WASD 移動，按住空白鍵射擊', '滑鼠瞄準，按住左鍵射擊'];
 
 /** 計分板：只在數字改變時更新網頁元件。 */
 export class Hud {
   private shown: Record<string, string> = {};
-  private items: MissionItem[] = [];
+  private readonly sides: readonly Side[] = ['', '-2'].map((tail, index) => ({ index, id: (name) => name + tail, items: [], notes: [] }));
   /** 剛點亮燈籠時，提示要顯示到遊戲的第幾秒 */
   private lampUntil = 0;
   /** 排隊等著顯示的短訊：強化的效果、達成的成就、每日挑戰的規則。left 是還要顯示幾秒 */
-  private notes: { text: string; left: number }[] = [];
+  private notes: Note[] = [];
   private clock = 0;
   private offer: Offer | undefined;
 
   constructor() {
     for (const [id, { boss }] of Object.entries(SCENES)) $(`go-${id}`).querySelector('.icon')!.innerHTML = bossIcon(boss.kind);
+    $('side-2').innerHTML = $('side').innerHTML.replace(/ id="([\w-]+)"/g, ' id="$1-2"');
+  }
+
+  /** 一個人玩還是兩個人玩 */
+  party(duo: boolean): void {
+    $('hud').classList.toggle('duo', duo);
+    $('side-2').hidden = $('total').hidden = !duo;
+    $('best').hidden = duo;
   }
 
   /** 隊友換裝 */
@@ -54,86 +78,125 @@ export class Hud {
   }
 
   /** holding：手指或滑鼠是否按著，瞄準導彈的提示會不同 */
-  update(game: Game, hasFired: boolean, holding: boolean): void {
-    const player = game.players[0]!;
-    const { ammo, coins, tickets } = player.ledger;
-    this.text('ammo-value', String(ammo));
-    this.text('coin-value', String(coins));
-    if (this.text('ticket-value', String(tickets))) {
-      $('tickets').classList.toggle('long', tickets >= 1000);
-      if (tickets > 0) this.bump();
-    }
-    const low = ammo <= CONFIG.lowAmmo;
-    if (this.changed('low', String(low))) $('ammo').classList.toggle('low', low);
-    if (this.changed('call', String(low && coins > 0))) $('coin').classList.toggle('call', low && coins > 0);
-    if (this.changed('coin-off', String(coins === 0))) $<HTMLButtonElement>('coin').disabled = coins === 0;
-    const aim = holding ? '移到怪最多的地方，放開就發射！' : '按住瞄準，放開就發射！';
+  update(game: Game, hasFired: readonly boolean[], holding: readonly boolean[]): void {
+    const duo = game.humans.length > 1;
     const busy = game.boss.active || game.jackpot.active || !!game.offer;
+    const passed = Math.min(0.1, game.time - this.clock);
+    this.clock = game.time;
+    const tips = game.humans.map((player, i) => this.side(game, player, this.sides[i]!, hasFired[i]!, holding[i]!));
+    const shared = () => this.lamp(game) || this.noted(this.notes, passed) || this.seer(game) || this.sky(game);
+    if (duo) {
+      this.text('hint', busy ? '' : shared());
+      tips.forEach(({ aim, how }, i) => { const { id, notes } = this.sides[i]!; this.text(id('tip'), busy ? '' : aim || this.noted(notes, passed) || how); });
+      this.text('total-value', String(game.humans.reduce((sum, p) => sum + p.ledger.tickets, 0)));
+    } else this.text('hint', busy ? '' : tips[0]!.aim || shared() || tips[0]!.how);
     this.jackpot(game);
-    this.text('hint', busy ? '' : player.launcher.aiming ? aim : this.lamp(game) || this.noted(game) || this.seer(game) || this.sky(game) || this.hint(ammo, coins, hasFired));
-    this.mission(player.mission.items, player.mission.complete);
-    this.text('mission-reward', `獎 ${player.mission.reward} 張`);
     this.special(game);
-    this.combo(game);
     this.cards(game);
   }
 
-  private combo({ players, config, boss, jackpot }: Game): void {
-    const { count, times, next, guard } = players[0]!.combo;
+  /** 一位玩家自己的數字；回傳要給這個人看的提示 */
+  private side(game: Game, player: Player, side: Side, hasFired: boolean, holding: boolean): { aim: string; how: string } {
+    const { id } = side;
+    const { ammo, coins, tickets } = player.ledger;
+    const duo = game.humans.length > 1;
+    this.text(id('ammo-value'), String(ammo));
+    this.text(id('coin-value'), String(coins));
+    if (this.text(id('ticket-value'), String(tickets))) {
+      $(id('tickets')).classList.toggle('long', tickets >= 1000);
+      if (tickets > 0) this.bump($(id('tickets')));
+    }
+    const low = ammo <= CONFIG.lowAmmo;
+    const lender = coins === 0 && low ? game.lender(player) : undefined;
+    const can = coins > 0 || !!lender;
+    if (this.changed(id('low'), String(low))) $(id('ammo')).classList.toggle('low', low);
+    if (this.changed(id('call'), String(low && can))) $(id('coin')).classList.toggle('call', low && can);
+    if (this.changed(id('coin-off'), String(!can))) $<HTMLButtonElement>(id('coin')).disabled = !can;
+    if (this.changed(id('coin-lend'), String(!!lender))) {
+      $(id('coin-own')).hidden = !!lender;
+      $(id('coin-lend')).hidden = !lender;
+      if (lender) $(id('coin-lend')).textContent = `向 ${lender.index + 1}P 借`;
+    }
+    const { items, complete, reward } = player.mission;
+    this.mission(side, items, complete);
+    this.text(id('mission-reward'), `獎 ${reward} 張`);
+    this.combo(game, player, id);
+    const aim = !player.launcher.aiming ? '' : holding ? '移到怪最多的地方，放開就發射！' : '按住瞄準，放開就發射！';
+    if (ammo > 0) return { aim, how: hasFired ? '' : duo ? HOW[player.index]! : '瞄準殭屍，按住就能連發' };
+    return { aim, how: coins > 0 ? '沒子彈了，按投幣！' : lender ? `沒代幣了，向 ${lender.index + 1}P 借一枚！` : duo ? `子彈用完了，幫 ${2 - player.index}P 加油！` : '子彈用完了' };
+  }
+
+  private combo({ config, boss, jackpot }: Game, player: Player, id: Side['id']): void {
+    const { count, times, next, guard } = player.combo;
     const show = count >= COMBO_FROM && !boss.active && !jackpot.active;
-    if (this.changed('combo-on', String(show))) $('combo').hidden = !show;
+    if (this.changed(id('combo-on'), String(show))) $(id('combo')).hidden = !show;
     if (!show) return;
-    if (this.text('combo-times', `×${times}`)) $('combo').dataset.times = String(times);
-    this.text('combo-count', `${count} 連擊`);
-    if (this.changed('combo-guard', String(guard === 0))) $('combo-guard').hidden = guard !== 0;
+    if (this.text(id('combo-times'), `×${times}`)) $(id('combo')).dataset.times = String(times);
+    this.text(id('combo-count'), `${count} 連擊`);
+    if (this.changed(id('combo-guard'), String(guard === 0))) $(id('combo-guard')).hidden = guard !== 0;
     const from = Math.max(0, ...config.combo.steps.filter((n) => n <= count));
-    if (this.changed('combo-bar', String(count))) $('combo-bar').style.transform = `scaleX(${next ? (count - from) / (next - from) : 1})`;
+    if (this.changed(id('combo-bar'), String(count))) $(id('combo-bar')).style.transform = `scaleX(${next ? (count - from) / (next - from) : 1})`;
   }
 
   /** 三選一；牌只在換一組時重畫，才不會打斷按鈕 */
-  private cards({ offer, players }: Game): void {
+  private cards({ offer, players, humans }: Game): void {
     if (offer === this.offer) return;
     this.offer = offer;
     $('offer').hidden = !offer;
-    if (offer) $('offer-cards').innerHTML = cardsHtml(offer.cards, (id) => players[offer.player]!.perks.level(id));
+    if (!offer) return;
+    const duo = humans.length > 1;
+    // 雙人時牌放在輪到的人那一半，另一個人才不會按到
+    $('offer').dataset.side = duo ? String(offer.player + 1) : '';
+    $('offer-title').textContent = duo ? `${offer.player + 1}P，選一個強化！` : '燈籠亮了，選一個強化！';
+    $('offer-wait').hidden = !duo;
+    $('offer-wait').textContent = `${offer.player + 1}P 選好就繼續`;
+    $('offer-cards').innerHTML = cardsHtml(offer.cards, (id) => players[offer.player]!.perks.level(id));
   }
 
   /** 輪到的那一則短訊；只有真的顯示出來的時間才算 */
-  private noted({ time }: Game): string {
-    const passed = Math.min(0.1, time - this.clock);
-    this.clock = time;
-    const [note] = this.notes;
+  private noted(notes: Note[], passed: number): string {
+    const [note] = notes;
     if (!note) return '';
     note.left -= passed;
-    if (note.left <= 0) this.notes.shift();
+    if (note.left <= 0) notes.shift();
     return note.text;
   }
 
-  note(text: string, seconds = 2.4): void {
-    this.notes.push({ text, left: seconds });
+  /** player：雙人時只給這個人看 */
+  note(text: string, seconds = 2.4, player?: number): void {
+    this.queue(player).push({ text, left: seconds });
   }
 
   /** 剛選好時，用一行字說明效果 */
-  chose(id: PerkId, level: number): void {
-    this.notes.unshift({ text: `${perkName(id)}：${perkText(id, level)}`, left: 2.2 });
+  chose(id: PerkId, level: number, player: number): void {
+    this.queue(player).unshift({ text: `${perkName(id)}：${perkText(id, level)}`, left: 2.2 });
     this.lampUntil = 0;
   }
 
-  /** 暫停時列出這局選過的強化 */
-  paused({ players }: Game): void {
-    $('paused-perks').innerHTML = [...players[0]!.perks.taken].map(([id, level]) => `<li>${perkIcon(id)}<span>${perkName(id)}${level > 1 ? ` ×${level}` : ''}</span></li>`).join('');
+  private queue(player: number | undefined): Note[] {
+    return player !== undefined && $('hud').classList.contains('duo') ? this.sides[player]!.notes : this.notes;
   }
 
-  private mission(items: MissionItem[], complete: boolean): void {
-    if (items !== this.items) {
-      this.items = items;
-      $('mission-items').innerHTML = items.map((it, i) => `<span>${characterIcon(it.kind)}<b id="need-${i}"></b></span>`).join('');
-      items.forEach((_, i) => delete this.shown[`need-${i}`]);
+  /** 暫停時列出這局選過的強化 */
+  paused({ humans }: Game): void {
+    const duo = humans.length > 1;
+    $('paused-perks').innerHTML = humans.map(({ index, perks }) => {
+      const list = [...perks.taken].map(([id, level]) => `<li>${perkIcon(id)}<span>${perkName(id)}${level > 1 ? ` ×${level}` : ''}</span></li>`).join('');
+      return duo && list ? `<li class="p${index + 1}">${index + 1}P</li>${list}<li class="break"></li>` : list;
+    }).join('');
+  }
+
+  private mission(side: Side, items: MissionItem[], complete: boolean): void {
+    const { id } = side;
+    if (items !== side.items) {
+      side.items = items;
+      $(id('mission-items')).innerHTML = items.map((it, i) => `<span>${characterIcon(it.kind)}<b id="${id(`need-${i}`)}"></b></span>`).join('');
+      items.forEach((_, i) => delete this.shown[id(`need-${i}`)]);
     }
     items.forEach((it, i) => {
-      if (this.text(`need-${i}`, `${it.done}/${it.need}`)) $(`need-${i}`).classList.toggle('full', it.done >= it.need);
+      if (this.text(id(`need-${i}`), `${it.done}/${it.need}`)) $(id(`need-${i}`)).classList.toggle('full', it.done >= it.need);
     });
-    if (this.changed('mission-done', String(complete))) $('mission').classList.toggle('done', complete);
+    if (this.changed(id('mission-done'), String(complete))) $(id('mission')).classList.toggle('done', complete);
   }
 
   private jackpot({ jackpot, players, config }: Game): void {
@@ -171,6 +234,7 @@ export class Hud {
   reset(): void {
     this.lampUntil = 0;
     this.notes = [];
+    for (const side of this.sides) side.notes = [];
     this.clock = 0;
   }
 
@@ -200,9 +264,11 @@ export class Hud {
     $('seats').hidden = n === 0;
   }
 
+  /** bests 是目前這種人數的紀錄；單人和雙人分開 */
   best(bests: Record<SceneId, number>, place: SceneId): void {
     this.text('best-label', '最佳紀錄');
     this.text('best-value', String(bests[place]));
+    this.text('total-best', String(bests[place]));
     for (const id of Object.keys(bests) as SceneId[]) {
       const card = $(`go-${id}`);
       card.querySelector('.record')!.textContent = bests[id] ? `最佳 ${bests[id]} 張` : '還沒玩過';
@@ -210,7 +276,11 @@ export class Hud {
     }
   }
 
-  result({ place, title, proud, tickets, note, extra, feats, tally, fresh }: Result): void {
+  result({ place, title, proud, tickets, note, extra, feats, tally, fresh, each }: Result): void {
+    const most = Math.max(...each.map((p) => p.tickets));
+    $('result-duo').hidden = each.length === 0;
+    $('result-sum').hidden = each.length === 0;
+    $('result-duo').innerHTML = each.map((p, i) => `<p class="p${i + 1}">${p.tickets === most ? CROWN : ''}<b>${i + 1}P</b><strong>${p.tickets}</strong><small>最長連擊 ${p.combo}</small></p>`).join('');
     $('result').classList.toggle('record', proud);
     $('result-title').textContent = title;
     $('result-tickets').textContent = String(tickets);
@@ -224,13 +294,7 @@ export class Hud {
       .map((kind) => `<li${fresh.has(kind) ? ' class="fresh"' : ''}>${characterIcon(kind === 'crate' ? CRATES[place] : kind)}${tally[kind]}<small>${kind === 'crate' && place === 'hill' ? '礦車' : kind === 'crate' ? '箱子' : DEX[kind].name}</small></li>`).join('');
   }
 
-  private hint(ammo: number, coins: number, hasFired: boolean): string {
-    if (ammo === 0) return coins > 0 ? '沒子彈了，按投幣！' : '子彈用完了';
-    return hasFired ? '' : '瞄準殭屍，按住就能連發';
-  }
-
-  private bump(): void {
-    const el = $('tickets');
+  private bump(el: HTMLElement): void {
     el.classList.remove('bump');
     void el.offsetWidth;
     el.classList.add('bump');

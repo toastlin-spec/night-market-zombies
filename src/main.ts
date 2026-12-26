@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { CONFIG, SCENES, type SceneId } from './config';
+import { duoOf } from './config/duo';
 import { DAILY, dailyOf, RULES, type Daily } from './config/daily';
 import { GUNS, PLACES as PLACE_NAMES, type DexId } from './config/dex';
 import { FEATS, type FeatId } from './config/feats';
@@ -8,7 +9,7 @@ import { isBig, isMonster } from './core/geometry';
 import type { GameEvent, PlayerInput } from './core/types';
 import { Feats } from './feats';
 import { beat, claim, finishDaily, readProfile, type Profile } from './profile';
-import { Controls } from './input/controls';
+import { Desk } from './input/desk';
 import { load, save } from './storage';
 import { Sound } from './view/audio';
 import { boardEntries, dayOf, featNames, showDaily, showFeats } from './view/board';
@@ -37,19 +38,29 @@ const PLACES = Object.keys(SCENES) as SceneId[];
 const BACKDROPS: Record<SceneId, () => string> = { street: drawStreet, harbor: drawHarbor, station: drawStation, hill: drawHill };
 /** 夜市大街沿用只有一個場景時的名稱，舊紀錄才會留著 */
 const BEST_KEYS: Record<SceneId, string> = { street: 'best', harbor: 'best.harbor', station: 'best.station', hill: 'best.hill' };
+const readBests = (prefix = '') => Object.fromEntries(PLACES.map((id) => [id, Number(load(prefix + BEST_KEYS[id])) || 0])) as Record<SceneId, number>;
+/** 雙人的紀錄是兩個人合計，和單人分開記 */
+const DUO_KEY = 'duo.';
+/** 雙人要多大的畫面才放得下兩份計分板；橫放才夠寬 */
+const DUO_SIZE = { width: 900, height: 560 };
 
 class App {
   private mode: Mode = 'title';
   private place: SceneId = 'street';
   private game = this.backdrop();
   private lag = 0;
-  private hasFired = false;
+  private hasFired = [false, false];
   /** 停格和慢動作 */
   private readonly tempo = new Tempo(matchMedia('(prefers-reduced-motion: reduce)').matches);
   /** 打開網頁後說明過一次弱點就不再說 */
   private toldWeak = false;
   private tally = newTally();
-  private readonly best = Object.fromEntries(PLACES.map((id) => [id, Number(load(BEST_KEYS[id])) || 0])) as Record<SceneId, number>;
+  private readonly best = readBests();
+  private readonly bestDuo = readBests(DUO_KEY);
+  /** 選單上選了雙人；真的能不能玩還要看畫面夠不夠大 */
+  private wantsDuo = load('duo') === '1';
+  /** 這一局是不是兩個人玩 */
+  private duo = false;
   /** 沒有存檔時，把以前的最佳紀錄加起來當開戶禮 */
   private readonly profile: Profile = readProfile(load('profile'), PLACES.reduce((sum, id) => sum + this.best[id], 0), PLACES.filter((id) => this.best[id] > 0));
   /** 這一局第一次打倒的怪 */
@@ -66,20 +77,21 @@ class App {
   /** 從哪裡打開兌獎所這幾頁，返回時回去 */
   private from: 'title' | 'result' = 'title';
   private readonly book: Book;
-  private readonly controls = new Controls();
+  private readonly desk = new Desk();
   private readonly hud = new Hud();
   private readonly sound = new Sound(load('muted') === '1');
 
   constructor(private readonly scene: StreetScene, private readonly phaser: Phaser.Game, rocket: HTMLCanvasElement) {
     this.book = new Book(this.profile, rocket, (bought) => this.traded(bought));
     this.dress();
-    this.controls.bind($('stage'));
+    this.desk.bind($('stage'));
     scene.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     scene.onShake = (x, y) => { $('stage').style.transform = x || y ? `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` : ''; };
     scene.onFrame = (delta) => this.frame(delta);
 
     for (const id of PLACES) $(`go-${id}`).addEventListener('click', () => { this.today = undefined; this.travel(id); this.start(); });
     $('daily-go').addEventListener('click', () => { this.today = dailyOf(dayOf()); this.travel(this.today.place, false); this.start(); });
+    for (const duo of [false, true]) $(duo ? 'party-duo' : 'party-solo').addEventListener('click', () => this.choose(duo));
     $('switch').addEventListener('click', () => { this.today = undefined; this.show('title'); });
     $('again').addEventListener('click', () => this.start());
     for (const id of ['open-shop', 'result-shop']) $(id).addEventListener('click', () => this.read('shop'));
@@ -93,11 +105,14 @@ class App {
     $('pause').addEventListener('click', () => this.pause());
     $('mute').addEventListener('click', () => this.toggleMute());
     // 另一手正在瞄準時，瀏覽器不會送出 click，所以投幣用 pointerdown；detail 為 0 是鍵盤觸發
-    $('coin').addEventListener('pointerdown', (e) => { e.preventDefault(); this.controls.pressCoin(); });
-    $('coin').addEventListener('click', (e) => { if (e.detail === 0) this.controls.pressCoin(); });
+    this.desk.players.forEach((controls, i) => {
+      const coin = $(i ? 'coin-2' : 'coin');
+      coin.addEventListener('pointerdown', (e) => { e.preventDefault(); controls.pressCoin(); });
+      coin.addEventListener('click', (e) => { if (e.detail === 0) controls.pressCoin(); });
+    });
     addEventListener('keydown', (e) => this.key(e));
-    addEventListener('keyup', (e) => { if (e.code === 'Space') this.controls.tapKey(false); });
-    addEventListener('blur', () => this.controls.release());
+    addEventListener('keyup', (e) => { if (!this.desk.key(e.code, false) && e.code === 'Space') this.controls.tapKey(false); });
+    addEventListener('blur', () => this.desk.release());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); });
     addEventListener('resize', () => this.resize());
 
@@ -110,6 +125,38 @@ class App {
     this.travel(PLACES.find((id) => id === load('place')) ?? 'street');
     this.resize();
     for (const id of PLACES) $<HTMLButtonElement>(`go-${id}`).disabled = false;
+  }
+
+  /** 1P 的操作；單人時整個畫面都是他的 */
+  private get controls() {
+    return this.desk.players[0]!;
+  }
+
+  /** 選單上選單人或雙人 */
+  private choose(duo: boolean): void {
+    this.wantsDuo = duo;
+    save('duo', duo ? '1' : '0');
+    this.showParty();
+  }
+
+  private get roomy(): boolean {
+    return innerWidth >= DUO_SIZE.width && innerHeight >= DUO_SIZE.height;
+  }
+
+  /** 選單上的人數開關；手機怎麼轉都放不下，就不顯示 */
+  private showParty(): void {
+    const { roomy } = this;
+    const [long, short] = [Math.max(innerWidth, innerHeight), Math.min(innerWidth, innerHeight)];
+    const duo = this.wantsDuo && roomy;
+    $('party').hidden = long < DUO_SIZE.width || short < DUO_SIZE.height;
+    $('party-note').hidden = roomy;
+    $<HTMLButtonElement>('party-duo').disabled = !roomy;
+    $('party-solo').setAttribute('aria-pressed', String(!duo));
+    $('party-duo').setAttribute('aria-pressed', String(duo));
+    $('tagline').hidden = duo;
+    $('tagline-duo').hidden = !duo;
+    $('key-coin').hidden = duo;
+    this.hud.best(duo ? this.bestDuo : this.best, this.place);
   }
 
   /** 選單背後的街道：只有殭屍走動，沒人開槍，也就不會有補給。 */
@@ -125,15 +172,20 @@ class App {
     $('street').innerHTML = BACKDROPS[to]();
     this.scene.travel(to);
     this.game = this.backdrop();
-    this.hud.best(this.best, to);
+    this.showParty();
   }
 
   private start(): void {
     this.sound.unlock();
     this.scene.clear();
     const { today } = this;
-    const { config, seed, allies } = today ?? { config: SCENES[this.place], seed: Date.now(), allies: SCENES[this.place].ally.seats.length };
-    this.game = new Game({ seed, config, allies, fair: !!today });
+    // 每日挑戰只有單人
+    this.duo = !today && this.wantsDuo && this.roomy;
+    const usual = this.duo ? duoOf(SCENES[this.place]) : SCENES[this.place];
+    const { config, seed, allies } = today ?? { config: usual, seed: Date.now(), allies: usual.ally.seats.length };
+    this.game = new Game({ seed, config, allies, fair: !!today, playerCount: this.duo ? 2 : 1 });
+    this.scene.duo = this.duo;
+    this.hud.party(this.duo);
     this.feats.reset();
     this.won = [];
     this.reached = false;
@@ -142,24 +194,22 @@ class App {
     if (today) {
       this.hud.goal(today.goal);
       this.hud.note(`${RULES[today.rule].name}！拿到 ${today.goal} 張就達標`, 3);
-    } else this.hud.best(this.best, this.place);
+    } else this.hud.best(this.duo ? this.bestDuo : this.best, this.place);
     this.game.drainEvents();
     this.lag = 0;
     this.tempo.reset();
-    this.hasFired = false;
+    this.hasFired = [false, false];
     this.tally = newTally();
     this.fresh.clear();
     this.pick = undefined;
-    this.controls.release();
-    this.controls.x = innerWidth / 2;
-    this.controls.y = innerHeight * 0.45;
+    this.desk.begin(this.duo, innerWidth, innerHeight);
     this.show('playing');
     this.sound.play('coin');
   }
 
   private pause(): void {
     if (this.mode !== 'playing') return;
-    this.controls.release();
+    this.desk.release();
     this.sound.suspend();
     this.keep();
     this.hud.paused(this.game);
@@ -167,39 +217,43 @@ class App {
   }
 
   private resume(): void {
+    if (this.duo && !this.roomy) return;
     this.sound.unlock();
     this.lag = 0;
     this.show('playing');
   }
 
   private finish(): void {
-    const { ledger: { tickets }, combo } = this.game.players[0]!;
-    const { place, profile, today } = this;
+    const each = this.game.humans.map((p) => ({ tickets: p.ledger.tickets, combo: p.combo.best }));
+    const tickets = each.reduce((sum, p) => sum + p.tickets, 0);
+    const { place, profile, today, duo } = this;
     profile.tickets += tickets;
     if (!profile.places.includes(place)) profile.places.push(place);
     const { title, proud, note } = today ? this.settle(today, tickets) : this.record(place, tickets);
     this.award(claim(profile));
     this.keep();
     this.hud.result({
-      place, title, proud, tickets, note, extra: `錢包共 ${amount(profile.tickets)} 張　最長連擊 ${combo.best}`,
+      place, title, proud, tickets, note, extra: `錢包共 ${amount(profile.tickets)} 張${duo ? '' : `　最長連擊 ${each[0]!.combo}`}`,
+      each: duo ? each : [],
       feats: this.won.length ? featNames(this.won) : '', tally: this.tally, fresh: this.fresh,
     });
     this.sound.play(proud ? 'record' : 'over');
-    this.controls.release();
+    this.desk.release();
     this.scene.clear();
     this.game = this.backdrop();
     this.show('result');
   }
 
   private record(place: SceneId, tickets: number): { title: string; proud: boolean; note: string } {
-    const { best } = this;
+    const { duo } = this;
+    const best = duo ? this.bestDuo : this.best;
     const proud = tickets > best[place];
     if (proud) {
       best[place] = tickets;
-      save(BEST_KEYS[place], String(tickets));
+      save((duo ? DUO_KEY : '') + BEST_KEYS[place], String(tickets));
     }
     this.hud.best(best, place);
-    return { title: proud ? '新紀錄！' : '收攤結算', proud, note: proud ? `這是你在${PLACE_NAMES[place]}最好的一局` : `${PLACE_NAMES[place]}最佳紀錄 ${best[place]} 張` };
+    return { title: proud ? '新紀錄！' : '收攤結算', proud, note: proud ? `這是${duo ? '你們' : '你'}在${PLACE_NAMES[place]}最好的一局` : `${PLACE_NAMES[place]}${duo ? '雙人' : ''}最佳紀錄 ${best[place]} 張` };
   }
 
   /** 每日挑戰的結算；不影響場景的最佳紀錄 */
@@ -265,6 +319,7 @@ class App {
     if (mode === 'title') {
       this.book.entries();
       boardEntries(this.profile, this.unseen);
+      this.showParty();
     }
     const first = { title: `#go-${this.place}`, paused: '#resume', result: '#again', shop: '#shop .back', dex: '#dex .back', daily: '#daily-go', feats: '#feats .back' };
     if (playing) this.placeGoals();
@@ -273,33 +328,37 @@ class App {
 
   private frame(delta: number): void {
     const { scene } = this;
-    const aimPx = { x: this.controls.x * scene.density, y: this.controls.y * scene.density };
     // 停格和慢動作時，遊戲和動畫一起變慢；準星照樣跟著手
+    if (this.mode === 'playing') this.desk.steer(Math.min(delta, 100) / 1000, innerWidth, innerHeight);
+    this.desk.players.forEach((c, i) => { scene.gunners[i]!.aim = { x: c.x * scene.density, y: c.y * scene.density }; });
     const pace = this.mode === 'playing' ? this.tempo.advance(delta) : delta;
     scene.tweens.timeScale = delta > 0 ? pace / delta : 1;
     if (this.mode !== 'paused') {
       this.lag = Math.min(this.lag + pace, STEP * MAX_STEPS);
       while (this.lag >= STEP) {
         this.lag -= STEP;
-        this.game.step(this.mode === 'playing' ? [this.input(aimPx)] : []);
+        this.game.step(this.mode === 'playing' ? this.game.humans.map(({ index }) => this.input(index)) : []);
         this.pick = undefined;
       }
       const events = this.game.drainEvents();
-      scene.play(events, this.game, aimPx);
+      scene.play(events, this.game);
       if (this.mode === 'playing') {
         this.feel(events);
         this.react(events);
       }
     }
-    scene.draw({ game: this.game, lead: this.mode === 'paused' ? 0 : this.lag / 1000, aim: aimPx, armed: this.mode === 'playing' || this.mode === 'paused', delta: this.mode === 'paused' ? 0 : pace });
-    if (this.mode === 'playing') this.hud.update(this.game, this.hasFired, this.controls.trigger);
+    scene.draw({ game: this.game, lead: this.mode === 'paused' ? 0 : this.lag / 1000, armed: this.mode === 'playing' || this.mode === 'paused', delta: this.mode === 'paused' ? 0 : pace });
+    if (this.mode === 'playing') this.hud.update(this.game, this.hasFired, this.desk.players.map((c) => (this.duo ? c.firing : c.trigger)));
   }
 
-  private input(aimPx: { x: number; y: number }): PlayerInput {
-    const { controls, game, scene } = this;
+  private input(player: number): PlayerInput {
+    const { game, scene } = this;
+    const controls = this.desk.players[player]!;
+    const { aim } = scene.gunners[player]!;
     return {
-      ...toAim(scene.layout, aimPx.x, aimPx.y),
-      trigger: controls.trigger || (game.boss.active && controls.key),
+      ...toAim(scene.layout, aim.x, aim.y),
+      // 單人的空白鍵只用來打魔王
+      trigger: controls.trigger || ((this.duo || game.boss.active) && controls.key),
       coin: controls.takeCoin(),
       released: controls.takeReleased(),
       taps: controls.takeTaps(),
@@ -307,23 +366,27 @@ class App {
     };
   }
 
-  /** 自己打倒大怪、導彈命中時停一下，擊破魔王時放慢 */
+  /** 自己打倒大怪、導彈命中時停一下，擊破魔王時放慢。雙人只在導彈命中時停，才不會一直被對方打斷 */
   private feel(events: readonly GameEvent[]): void {
+    const people = this.game.humans.length;
     for (const e of events) {
       if (e.type === 'boss' && e.stage === 'broken') this.tempo.linger();
-      else if (e.type === 'impact' && e.player === 0) this.tempo.stop(0.12);
-      else if (e.type === 'kill' && e.player === 0 && isBig(e.kind)) this.tempo.stop(0.07);
+      else if (e.type === 'impact' && e.player < people) this.tempo.stop(0.12);
+      else if (!this.duo && e.type === 'kill' && e.player === 0 && isBig(e.kind)) this.tempo.stop(0.07);
     }
   }
 
   private react(events: readonly GameEvent[]): void {
     const { sound } = this;
+    const people = this.game.humans.length;
     let over = false;
     for (const e of events) {
       // 隊友的動作不出聲、不計入結算，才聽得清楚自己的
-      if ('player' in e && e.player > 0) continue;
+      if ('player' in e && e.player >= people) continue;
+      // 雙人時聲音偏向自己坐的那一邊
+      sound.side = this.duo && 'player' in e ? e.player * 2 - 1 : 0;
       switch (e.type) {
-        case 'shot': this.hasFired = true; sound.play(e.weapon); break;
+        case 'shot': this.hasFired[e.player] = true; sound.play(e.weapon); break;
         case 'empty': sound.play('empty'); break;
         case 'hit': sound.play(e.weak ? 'weak' : 'hit'); break;
         case 'spawn':
@@ -337,7 +400,7 @@ class App {
         case 'weapon':
           if (e.weapon === 'pistol') break;
           sound.play(e.now ? 'evolve' : 'weapon');
-          if (e.now) this.hud.note(GUNS[e.weapon].text, 2.4);
+          if (e.now) this.hud.note(GUNS[e.weapon].text, 2.4, e.player);
           break;
         case 'aim': sound.play('aim'); break;
         case 'launch': sound.play('launch'); break;
@@ -365,16 +428,21 @@ class App {
         case 'pop': sound.play('pop'); break;
         case 'jackpot': if (e.stage !== 'shoot') sound.play(({ enter: 'stall', won: 'jackpot', gone: 'gone' } as const)[e.stage]); break;
         case 'coin': sound.play('coin'); break;
+        case 'lend':
+          this.hud.note(`借給 ${e.to + 1}P 一枚代幣`, 2, e.player);
+          this.hud.note(`向 ${e.player + 1}P 借了一枚代幣`, 2, e.to);
+          break;
         case 'combo': sound.play(e.times > 1 ? 'combo' : 'comboLost'); break;
         case 'offer':
           sound.play('offer');
           (document.activeElement as HTMLElement | null)?.blur();
           break;
-        case 'perk': sound.play('perk'); this.hud.chose(e.perk, e.level); break;
+        case 'perk': sound.play('perk'); this.hud.chose(e.perk, e.level, e.player); break;
         case 'treat': sound.play('ammo'); break;
         case 'over': over = true; break;
       }
     }
+    sound.side = 0;
     this.meetFeats(events);
     if (over) this.finish();
   }
@@ -398,7 +466,14 @@ class App {
   }
 
   private key(e: KeyboardEvent): void {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (this.mode === 'playing' && this.desk.key(e.code, true, e.repeat)) {
+      // 方向鍵會捲動頁面；按鈕若還有焦點，空白鍵和 Enter 會變成按按鈕
+      e.preventDefault();
+      (document.activeElement as HTMLElement | null)?.blur();
+      return;
+    }
+    if (e.repeat) return;
     if (e.code === 'KeyM') this.toggleMute();
     if (this.mode === 'playing' && e.code === 'KeyC') this.controls.pressCoin();
     const digit = /^(?:Digit|Numpad)([1-3])$/.exec(e.code);
@@ -436,6 +511,10 @@ class App {
     // 街道比畫面四周各多 16 像素，震動時才不會露底
     const css = layoutFor(w, h);
     $('street').setAttribute('viewBox', streetViewBox({ ...css, width: w + 32, height: h + 32, cx: css.cx + 16, cy: css.cy + 16 }));
+    if (this.duo && !this.roomy) this.pause();
+    $<HTMLButtonElement>('resume').disabled = this.duo && !this.roomy;
+    $('paused-note').hidden = !this.duo || this.roomy;
+    if (this.mode === 'title') this.showParty();
     this.placeGoals();
   }
 
@@ -443,9 +522,11 @@ class App {
   private placeGoals(): void {
     const { scene } = this;
     const at = (x: number, y: number) => ({ x: x * scene.density, y: y * scene.density });
-    const box = $('tickets').getBoundingClientRect();
-    if (!box.width) return;
-    scene.ticketGoal = at(box.right - 32, box.top + box.height / 2);
+    for (const g of scene.gunners) {
+      const box = $(g.index ? 'tickets-2' : 'tickets').getBoundingClientRect();
+      if (box.width) g.goal = at(box.right - 32, box.top + box.height / 2);
+    }
+    if (!$('tickets').offsetWidth) return;
     scene.seats = [...document.querySelectorAll('#seats li')].map((li, i) => {
       const seat = li.getBoundingClientRect();
       const [x, y] = [seat.left + seat.width / 2, seat.top + seat.height / 2];

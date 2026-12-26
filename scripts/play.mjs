@@ -1,4 +1,4 @@
-// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules|feel]
+// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules|feel|duo]
 // 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準。cards 和 station 很看時間，要單獨跑；harbor 和 hill 各開三四頁，不要一起跑
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -664,13 +664,20 @@ async function cards() {
   check('連擊：打空就歸零', await page.evaluate(() => window.app.game.players[0].combo.count === 0 && document.getElementById('combo').hidden));
 
   // 按著不放時跳出三張牌
-  await deal(page);
-  await shown(page);
-  await wait(100);
+  // 牌出現的那一刻就在頁面裡按下，機器再慢也還在保護時間裡
+  const age = await page.evaluate(() => new Promise((done) => {
+    const { game } = window.app;
+    const wait = () => {
+      if (document.getElementById('offer').hidden) return requestAnimationFrame(wait);
+      dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit1' }));
+      done(game.offer.age);
+    };
+    game.lightLamp(game.players[0]);
+    wait();
+  }));
   const a = await frozen(page);
-  await page.keyboard.press('1');
   await wait(100);
-  check('選牌：剛跳出來時不會誤選', (await taken(page)) === '');
+  check('選牌：剛跳出來時不會誤選', (await taken(page)) === '' && age < 0.6, age.toFixed(2));
   await wait(900);
   check('選牌：三張不同的牌，街道停住、不耗子彈', a === await frozen(page) && new Set(await page.$$eval('.perk strong', (els) => els.map((el) => el.textContent))).size === 3);
   const text = await page.textContent('#offer-cards');
@@ -1026,7 +1033,7 @@ async function feel() {
   check('打擊手感：慢動作時遊戲和動畫一起變慢，之後恢復', slow[1] / slow[0] < 0.5 && scale < 0.6 && usual[1] / usual[0] > 0.85, `${(slow[1] / slow[0]).toFixed(2)} 倍，動畫 ${scale.toFixed(2)}，之後 ${(usual[1] / usual[0]).toFixed(2)}`);
 
   const give = (gun) => page.evaluate((g) => { const { game } = window.app; game.giveWeapon(game.players[0], g); }, gun);
-  const turret = () => page.evaluate(() => window.app.scene.turret.texture.key);
+  const turret = () => page.evaluate(() => window.app.scene.gunners[0].turret.texture.key);
   for (const [gun, text] of [['gatling', '一次掃五排'], ['shotgun', '子彈更多'], ['lightning', '7 隻'], ['ice', '凍得更多'], ['firework', '煙火炸得更大']]) {
     await give(gun);
     await wait(150);
@@ -1073,7 +1080,143 @@ async function feelMore() {
   await page.context().close();
 }
 
+/** 雙人：平板上四隻手指、借代幣、選牌、轉螢幕、結算 */
+async function duoTouch(name, viewport, place) {
+  const page = await open({ viewport, hasTouch: true, isMobile: true }, { best: '50', 'best.hill': '60', 'duo.best': '300' });
+  await page.evaluate(() => { window.byHand = true; });
+  await page.tap('#party-duo');
+  check(`${name}：選雙人後，卡片顯示雙人的紀錄`, (await page.textContent('#go-street .record')).includes('300') && (await page.textContent('#go-hill .record')).includes('還沒'));
+  await page.tap(`#go-${place}`);
+  await page.evaluate(() => { const { game } = window.app; game.config = { ...game.config, spawn: { ...game.config.spawn, cap: 0 }, airdrop: { ...game.config.airdrop, every: Infinity }, perks: { ...game.config.perks, opening: 0 } }; game.targets = []; });
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  const { width: w, height: h } = viewport;
+  const [one, two] = [{ x: w * 0.3, y: h * 0.6, id: 1 }, { x: w * 0.7, y: h * 0.6, id: 2 }];
+  const both = () => page.evaluate(() => window.app.desk.players.map((c) => [c.trigger, Math.round(c.x)]));
+  const ammo = () => page.evaluate(() => window.app.game.humans.map((p) => p.ledger.ammo));
+  await touch('touchStart', [one]);
+  await touch('touchStart', [one, two]);
+  await wait(500);
+  const [a, b] = await both();
+  check(`${name}：兩隻手指各控制一座砲台`, a[0] && b[0] && a[1] === Math.round(one.x) && b[1] === Math.round(two.x), JSON.stringify([a, b]));
+  check(`${name}：兩個人各用自己的子彈`, (await ammo()).every((n) => n < 20), String(await ammo()));
+  await page.screenshot({ path: `${out}/${name}1-play.png` });
+  await overlap(page, `${name}：計分板互不重疊`);
+  // 1P 拖過中線，2P 放開
+  one.x = w * 0.6;
+  await touch('touchMove', [one, two]);
+  await touch('touchEnd', [two]);
+  await wait(120);
+  const [c, d] = await both();
+  check(`${name}：拖過中線仍是 1P，2P 放開只停自己的`, c[0] && c[1] === Math.round(one.x) && !d[0], JSON.stringify([c, d]));
+  // 2P 用完代幣，向 1P 借；1P 的手指不放
+  await page.evaluate(() => { const { ledger } = window.app.game.players[1]; ledger.spend('coins', 'test', ledger.coins); ledger.spend('ammo', 'test', ledger.ammo); });
+  await wait(200);
+  check(`${name}：沒代幣時投幣鈕變成借代幣`, (await page.textContent('#coin-lend-2')) === '向 1P 借' && (await page.isVisible('#coin-lend-2')) && (await page.isEnabled('#coin-2')) && !(await page.isVisible('#coin-lend')));
+  const coin = await page.locator('#coin-2').boundingBox();
+  const before = await page.evaluate(() => window.app.game.players[0].ledger.coins);
+  const tap = { x: coin.x + coin.width / 2, y: coin.y + coin.height / 2, id: 3 };
+  await touch('touchStart', [one, tap]);
+  await wait(60);
+  await touch('touchEnd', [tap]);
+  await wait(200);
+  const lent = await page.evaluate(() => [window.app.game.players[0].ledger.coins, window.app.game.players[1].ledger.ammo, window.app.desk.players[0].trigger]);
+  check(`${name}：借到一枚，1P 射擊不中斷`, lent[0] === before - 1 && lent[1] === 20 && lent[2], String(lent));
+  // 三選一只在 2P 那一半
+  await touch('touchEnd', []);
+  await page.evaluate(() => { const { game } = window.app; game.lightLamp(game.players[1]); });
+  await until(page, () => !document.getElementById('offer').hidden);
+  await wait(700);
+  const cards = await page.evaluate(() => [...document.querySelectorAll('#offer .perk')].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; }));
+  check(`${name}：牌只出現在 2P 那一半，沒有超出畫面`, cards.length === 3 && cards.every(([l, r, t, bottom]) => l >= w / 2 && r <= w && t >= 0 && bottom <= h), JSON.stringify(cards[0]));
+  await page.touchscreen.tap(w * 0.25, h * 0.5);
+  await wait(200);
+  check(`${name}：1P 按自己那一半不會選到牌`, await page.isVisible('#offer'));
+  await page.screenshot({ path: `${out}/${name}2-offer.png` });
+  await page.touchscreen.tap((cards[1][0] + cards[1][1]) / 2, (cards[1][2] + cards[1][3]) / 2);
+  await until(page, () => document.getElementById('offer').hidden);
+  check(`${name}：選到的是 2P 的強化`, (await page.evaluate(() => window.app.game.humans.map((p) => p.perks.taken.size))).join() === '0,1');
+  await wait(300);
+  check(`${name}：效果寫在 2P 那邊`, (await page.textContent('#tip-2')).includes('：') && !(await page.textContent('#tip')).includes('：'), await page.textContent('#tip-2'));
+  // 轉成直的會暫停，轉回來才能繼續
+  await page.setViewportSize({ width: h, height: w });
+  await until(page, () => window.app.mode === 'paused');
+  check(`${name}：轉直會暫停，不能繼續`, (await page.isDisabled('#resume')) && (await page.isVisible('#paused-note')));
+  await page.setViewportSize(viewport);
+  await until(page, () => !document.getElementById('resume').disabled);
+  await page.tap('#resume');
+  check(`${name}：轉回來可以繼續`, await page.evaluate(() => window.app.mode === 'playing') && !(await page.isVisible('#paused-note')));
+  // 射氣球：兩輪、平分
+  await page.evaluate(() => { const { jackpot } = window.app.game; while (!jackpot.ready) jackpot.light(); });
+  await until(page, () => window.app.game.jackpot.stage === 'shoot');
+  await wait(300);
+  check(`${name}：氣球要破兩輪`, (await page.textContent('#special-count')).endsWith('/ 48'), await page.textContent('#special-count'));
+  await overlap(page, `${name}：射氣球時計分板互不重疊`);
+  await page.screenshot({ path: `${out}/${name}3-jackpot.png` });
+  await page.evaluate(() => { window.app.game.jackpot.stage = 'away'; const [p, q] = window.app.game.humans; p.ledger.add('tickets', 'test', 400 - p.ledger.tickets); q.ledger.add('tickets', 'test', 250 - q.ledger.tickets); for (const { ledger } of [p, q]) { ledger.spend('ammo', 'test', ledger.ammo); ledger.spend('coins', 'test', ledger.coins); } });
+  await until(page, () => window.app.mode === 'result');
+  const saved = await page.evaluate((id) => ({ duo: localStorage.getItem(`night-market-zombies.duo.best${id === 'street' ? '' : `.${id}`}`), solo: localStorage.getItem(`night-market-zombies.best${id === 'street' ? '' : `.${id}`}`) }), place);
+  check(`${name}：結算是兩個人合計，皇冠給張數多的`, (await page.textContent('#result-tickets')) === '650' && (await page.locator('#result-duo .p1 .crown').count()) === 1 && (await page.locator('#result-duo .p2 .crown').count()) === 0);
+  check(`${name}：記在雙人紀錄，單人紀錄不變`, saved.duo === '650' && Number(saved.solo) < 100, JSON.stringify(saved));
+  await wait(300);
+  await page.screenshot({ path: `${out}/${name}4-result.png` });
+  // 每日挑戰還是一個人
+  await page.tap('#switch');
+  await page.tap('#open-daily');
+  await page.tap('#daily-go');
+  await wait(200);
+  check(`${name}：每日挑戰維持單人`, (await page.evaluate(() => window.app.game.humans.length)) === 1 && !(await page.isVisible('#side-2')) && (await page.isVisible('#best')));
+  check(`${name}：沒有錯誤訊息`, page.problems.length === 0, page.problems.join());
+  await page.context().close();
+}
+
+/** 雙人：電腦上 1P 用鍵盤、2P 用滑鼠；哪些裝置看得到雙人 */
+async function duoKeys() {
+  const page = await open({ viewport: { width: 1280, height: 720 } });
+  await page.click('#party-duo');
+  await page.click('#go-street');
+  await page.evaluate(() => { const { game } = window.app; game.config = { ...game.config, spawn: { ...game.config.spawn, cap: 0 } }; game.targets = []; });
+  await page.mouse.move(900, 300);
+  const from = await page.evaluate(() => window.app.desk.players[0].x);
+  await page.keyboard.down('KeyD');
+  await page.keyboard.down('Space');
+  await until(page, (x) => window.app.desk.players[0].x > x + 200 && window.app.game.players[0].ledger.ammo < 20, from);
+  await page.keyboard.up('KeyD');
+  const now = await page.evaluate(() => ({ x: window.app.desk.players.map((c) => c.x), ammo: window.app.game.humans.map((p) => p.ledger.ammo) }));
+  check('雙人電腦：WASD 移動 1P，空白鍵射擊；滑鼠是 2P', now.x[1] === 900 && now.ammo[0] < 20 && now.ammo[1] === 20, JSON.stringify(now));
+  await page.keyboard.up('Space');
+  await page.mouse.down();
+  await wait(300);
+  await page.mouse.up();
+  const later = await page.evaluate(() => window.app.game.humans.map((p) => p.ledger.ammo));
+  check('雙人電腦：滑鼠左鍵只射 2P 的', later[1] < 20 && later[0] >= now.ammo[0] - 1, String(later));
+  await page.keyboard.press('KeyC');
+  await page.keyboard.press('Slash');
+  await wait(100);
+  check('雙人電腦：C 和斜線各投自己的幣', (await page.evaluate(() => window.app.game.humans.map((p) => p.ledger.coins))).join() === '5,5');
+  await page.keyboard.press('KeyP');
+  check('雙人電腦：P 暫停', await page.evaluate(() => window.app.mode === 'paused'));
+  await page.screenshot({ path: `${out}/雙人電腦1-paused.png` });
+  await page.keyboard.press('Enter');
+  await wait(200);
+  check('雙人電腦：Enter 繼續後不會自己開槍', await page.evaluate(() => window.app.mode === 'playing' && !window.app.desk.players[1].firing));
+  check('雙人電腦：沒有錯誤訊息', page.problems.length === 0, page.problems.join());
+  await page.context().close();
+
+  for (const [name, viewport, seen, usable] of [['手機直式', { width: 390, height: 844 }, false, false], ['手機橫式', { width: 932, height: 430 }, false, false], ['平板直式', { width: 768, height: 1024 }, true, false], ['平板橫式', { width: 1024, height: 700 }, true, true]]) {
+    // 上次選了雙人，換到放不下的畫面要自動回到單人
+    const p = await open({ viewport, hasTouch: true, isMobile: true }, { duo: '1' });
+    const [party, note] = [await p.isVisible('#party'), await p.isVisible('#party-note')];
+    await p.tap('#go-street');
+    await wait(150);
+    const people = await p.evaluate(() => window.app.game.humans.length);
+    check(`雙人：${name}${usable ? '可以玩' : seen ? '提示要橫放' : '不顯示'}`, party === seen && note === (seen && !usable) && people === (usable ? 2 : 1), JSON.stringify({ party, note, people }));
+    await p.context().close();
+  }
+}
+
 const groups = {
+  duo: [() => duoTouch('雙人平板', { width: 1180, height: 820 }, 'street'), () => duoTouch('雙人小平板', { width: 900, height: 560 }, 'hill'), duoKeys],
   feel: [feel, feelMore],
   cards: [cards, () => cardsTouch('選牌直式', { width: 375, height: 553 }), () => cardsTouch('選牌橫式', { width: 667, height: 375 })],
   book: [shopping, broken],

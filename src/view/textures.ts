@@ -247,6 +247,16 @@ export async function createArt(): Promise<Art> {
     }
   }));
   art.set('ticket', ticket());
+  art.set('coin', canvas(96, 96, (g) => {
+    for (const [r, color] of [[44, '#160a2c'], [38, '#d98e1f'], [31, '#ffd25e']] as const) {
+      g.beginPath();
+      g.arc(48, 48, r, 0, Math.PI * 2);
+      g.fillStyle = color;
+      g.fill();
+    }
+    g.fillStyle = '#d98e1f';
+    g.fillRect(38, 38, 20, 20);
+  }));
   SEAT_COLORS.forEach((color, i) => art.set(`turret-ally-${i}`, turret({ barrels: [[102, 40, 52, 120, color], [94, 30, 68, 28, '#fff8e0']], half: 66, body: color })));
   art.set('stall', stall());
   BALLOON_COLORS.forEach((color, i) => art.set(`balloon-${i}`, balloon(color)));

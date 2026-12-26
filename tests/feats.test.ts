@@ -57,6 +57,20 @@ describe('成就', () => {
     expect([profile.stats.combo, profile.stats.round]).toEqual([30, 500]);
   });
 
+  it('雙人：兩個人打的都算，但不會加在一起', () => {
+    const { profile, feats } = setup();
+    const game = new Game({ seed: 1, config: quiet(), playerCount: 2, allies: 1 });
+    const shots = (player: number, n: number) => Array.from({ length: n }, () => kill({ player }));
+    // 兩個人各炸 6 隻不算 10 隻，電腦隊友的也不算
+    expect(feats.watch([impact(0), impact(1), ...shots(0, 6), ...shots(1, 6), ...shots(2, 20)], game)).toEqual([]);
+    expect(profile.stats.rocket).toBe(6);
+    expect(feats.watch(shots(1, 4), game)).toEqual(['rocket']);
+    game.players[0]!.ledger.add('tickets', 'kill', 300);
+    game.players[1]!.ledger.add('tickets', 'kill', 400);
+    expect(feats.watch([kill({ rocket: undefined })], game)).toEqual([]);
+    expect(profile.stats.round).toBe(400);
+  });
+
   it('強化每一局重新算；箱子和任務一直累計', () => {
     const { profile, feats, game } = setup();
     const perk = { type: 'perk', player: 0, perk: 'power', level: 1 } as unknown as GameEvent;

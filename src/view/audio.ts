@@ -9,6 +9,10 @@ export class Sound {
   private out: GainNode | undefined;
   private noise: AudioBuffer | undefined;
   private last = new Map<SoundName, number>();
+  /** 雙人時偏左、偏右的出口 */
+  private pans: StereoPannerNode[] = [];
+  /** 接下來的聲音從哪一邊出來：-1 左、0 中間、1 右 */
+  side = 0;
 
   constructor(public muted: boolean) {}
 
@@ -20,6 +24,7 @@ export class Sound {
         this.out = ctx.createGain();
         this.out.gain.value = this.muted ? 0 : 0.5;
         this.out.connect(limiter).connect(ctx.destination);
+        this.pans = [-0.55, 0.55].map((pan) => { const p = new StereoPannerNode(ctx, { pan }); p.connect(this.out!); return p; });
         this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
         const data = this.noise.getChannelData(0);
         for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -122,7 +127,7 @@ export class Sound {
     const gain = this.ctx!.createGain();
     gain.gain.setValueAtTime(volume, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + length);
-    gain.connect(this.out!);
+    gain.connect(this.side ? this.pans[this.side < 0 ? 0 : 1]! : this.out!);
     return gain;
   }
 }

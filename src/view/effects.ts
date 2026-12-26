@@ -62,10 +62,13 @@ function trimReticle(g: ReticlePen, style: string, { x, y }: Point, k: number, h
   return false;
 }
 
-/** left：強力武器剩餘比例；empty：沒子彈 */
-export function drawReticle(g: ReticlePen, { x, y }: Point, k: number, weapon: WeaponKind, left: number, empty: boolean, style = '', turn = 0, evolved = false): void {
-  const spec = { ...RETICLES[weapon], ...(evolved && WIDER[weapon]) };
-  const color = empty ? 0xff6b6b : spec.color;
+/** 準星框的半寬、半高和顏色 */
+export const reticleBox = (weapon: WeaponKind, evolved = false) => ({ ...RETICLES[weapon], ...(evolved && WIDER[weapon]) });
+
+/** left：強力武器剩餘比例；empty：沒子彈；own：雙人時改用這個人的顏色 */
+export function drawReticle(g: ReticlePen, { x, y }: Point, k: number, weapon: WeaponKind, left: number, empty: boolean, style = '', turn = 0, evolved = false, own?: number): void {
+  const spec = reticleBox(weapon, evolved);
+  const color = empty ? 0xff6b6b : own ?? spec.color;
   const [hw, hh, tick] = [spec.hw * k, spec.hh * k, 9 * k];
   // 先畫深色粗線再畫亮色細線，在任何背景上都看得清楚
   for (const [width, c, alpha] of [[8 * k, INK, 0.75], [4 * k, color, 1]] as const) {
@@ -92,10 +95,10 @@ export function drawReticle(g: ReticlePen, { x, y }: Point, k: number, weapon: W
 }
 
 /** 導彈的爆炸範圍。left：自動發射前的剩餘比例，畫成外圈倒數 */
-export function drawBlastZone(g: Graphics, { x, y }: Point, radius: number, k: number, left: number, turn: number): void {
+export function drawBlastZone(g: Graphics, { x, y }: Point, radius: number, k: number, left: number, turn: number, own = 0xff7a5c): void {
   g.fillStyle(0xff5a3c, 0.16).fillCircle(x, y, radius);
   g.lineStyle(9 * k, INK, 0.7).strokeCircle(x, y, radius);
-  g.lineStyle(5 * k, 0xff7a5c, 1).strokeCircle(x, y, radius);
+  g.lineStyle(5 * k, own, 1).strokeCircle(x, y, radius);
   if (left > 0) {
     g.lineStyle(9 * k, 0xffe14a, 1).beginPath();
     g.arc(x, y, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left);
@@ -109,6 +112,14 @@ export function drawBlastZone(g: Graphics, { x, y }: Point, radius: number, k: n
   }
   g.lineBetween(x - 14 * k, y, x + 14 * k, y);
   g.lineBetween(x, y - 14 * k, x, y + 14 * k);
+}
+
+/** 雙人：準星右上角一到兩個點，標出是 1P 還是 2P */
+export function drawOwner(g: Graphics, { x, y }: Point, k: number, color: number, index: number): void {
+  for (let i = 0; i <= index; i++) {
+    g.fillStyle(INK, 0.85).fillCircle(x + i * 14 * k, y, 7.5 * k);
+    g.fillStyle(color, 1).fillCircle(x + i * 14 * k, y, 5 * k);
+  }
 }
 
 /** 砲台中央的火箭環 */

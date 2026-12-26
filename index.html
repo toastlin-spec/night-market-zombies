@@ -17,10 +17,6 @@
 </div>
 
 <div id="hud" hidden>
-  <div class="plate" id="mission">
-    <p>收集任務 <em><span class="reward" id="mission-reward">獎 10 張</span><span class="finish">完成！</span></em></p>
-    <div id="mission-items"></div>
-  </div>
   <div class="plate" id="best"><span id="best-label">最佳紀錄</span> <b id="best-value">0</b></div>
   <div id="tools">
     <button id="mute" type="button" aria-label="關閉聲音" aria-pressed="false">
@@ -30,28 +26,41 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h3v16H7ZM14 4h3v16h-3Z"/></svg>
     </button>
   </div>
+  <div class="plate" id="total" hidden>合計 <b id="total-value">0</b><small>最佳 <span id="total-best">0</span></small></div>
   <div class="plate" id="jackpot">大獎 <b id="pot-value">100</b><span id="lamps" role="img" aria-label="燈籠"><i></i><i></i><i></i></span></div>
   <ul id="seats">
     <li class="plate"><span class="face"></span><small>撈魚小弟</small><b id="seat-1">0</b></li>
     <li class="plate"><span class="face"></span><small>地瓜球老闆</small><b id="seat-2">0</b></li>
     <li class="plate"><span class="face"></span><small>雞蛋糕阿姨</small><b id="seat-3">0</b></li>
   </ul>
-  <div id="combo" hidden><b id="combo-times"></b><span><i id="combo-guard" hidden>穩</i><span id="combo-count"></span></span><div class="meter"><i id="combo-bar"></i></div></div>
   <p id="hint" role="status"></p>
   <div id="special" hidden>
     <b id="special-title"></b>
     <div class="meter"><i id="special-bar"></i></div>
     <p><span id="special-count"></span><span id="special-time"></span></p>
   </div>
-  <div id="panel">
-    <div class="plate" id="ammo"><svg viewBox="0 0 20 40" aria-hidden="true"><path d="M2 32V14Q2 3 10 1 18 3 18 14V32Z" fill="#ffc53d"/><path d="M1 32h18v7H1Z" fill="#d98e1f"/></svg><b id="ammo-value">0</b><span class="sr">發子彈</span></div>
-    <div class="plate" id="tickets"><b id="ticket-value">0</b><span class="sr">張彩票</span><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M2 2H46V11a5 5 0 0 0 0 10V30H2V21a5 5 0 0 0 0-10Z" fill="#7fe3ff"/><path d="M24 7l3 6 6 1-4.5 4.5 1 6.5-5.5-3-5.5 3 1-6.5L15 14l6-1Z" fill="#fff"/></svg></div>
+  <!-- 一位玩家的計分板；雙人時 hud.ts 會照著這份做出右邊那一份，id 後面加 -2 -->
+  <div class="side" id="side">
+    <div class="plate mission" id="mission">
+      <p>收集任務 <em><span class="reward" id="mission-reward">獎 10 張</span><span class="finish">完成！</span></em></p>
+      <div class="items" id="mission-items"></div>
+    </div>
+    <p class="tip" id="tip" role="status"></p>
+    <div class="combo" id="combo" hidden><b class="times" id="combo-times"></b><span><i class="guard" id="combo-guard" hidden>穩</i><span id="combo-count"></span></span><div class="meter"><i id="combo-bar"></i></div></div>
+    <div class="panel" id="panel">
+      <div class="plate ammo" id="ammo"><i class="who" aria-hidden="true"></i><svg viewBox="0 0 20 40" aria-hidden="true"><path d="M2 32V14Q2 3 10 1 18 3 18 14V32Z" fill="#ffc53d"/><path d="M1 32h18v7H1Z" fill="#d98e1f"/></svg><b id="ammo-value">0</b><span class="sr">發子彈</span></div>
+      <div class="plate tickets" id="tickets"><b id="ticket-value">0</b><span class="sr">張彩票</span><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M2 2H46V11a5 5 0 0 0 0 10V30H2V21a5 5 0 0 0 0-10Z" fill="#7fe3ff"/><path d="M24 7l3 6 6 1-4.5 4.5 1 6.5-5.5-3-5.5 3 1-6.5L15 14l6-1Z" fill="#fff"/></svg></div>
+    </div>
+    <button class="coin" id="coin" type="button"><span>投幣</span><small>+20 發</small><em id="coin-own">剩 <b id="coin-value">0</b> 枚</em><em id="coin-lend" hidden></em></button>
   </div>
-  <button id="coin" type="button"><span>投幣</span><small>+20 發</small><em>剩 <b id="coin-value">0</b> 枚</em></button>
+  <div class="side" id="side-2" hidden></div>
   <div id="offer" role="dialog" aria-modal="true" aria-labelledby="offer-title" hidden>
-    <p id="offer-title">燈籠亮了，選一個強化！</p>
-    <div id="offer-cards"></div>
-    <p class="keys">也可以按 1、2、3</p>
+    <div class="deal">
+      <p id="offer-title">燈籠亮了，選一個強化！</p>
+      <div id="offer-cards"></div>
+      <p class="keys">也可以按 1、2、3</p>
+    </div>
+    <p id="offer-wait" hidden></p>
   </div>
 </div>
 
@@ -59,6 +68,14 @@
   <section id="title">
     <h1><span>夜</span><span>市</span><span>殭</span><span>屍</span></h1>
     <p id="tagline">按住連發，打破空投拿強力武器，<br>點亮三盞燈籠，射氣球抱走大獎。</p>
+    <div id="tagline-duo" hidden>
+      <p class="touch">兩個人並肩坐，<br><b class="p1">1P</b> 按左半邊，<b class="p2">2P</b> 按右半邊。</p>
+      <p class="mouse"><b class="p1">1P</b> WASD 移動，空白鍵射擊，C 投幣<br><b class="p2">2P</b> 滑鼠瞄準和射擊，或用方向鍵、Enter；/ 投幣</p>
+    </div>
+    <div id="party" role="group" aria-label="幾個人玩" hidden>
+      <button type="button" id="party-solo" aria-pressed="true">單人</button>
+      <button type="button" id="party-duo" aria-pressed="false">雙人同樂<small id="party-note" hidden>請把螢幕橫放</small></button>
+    </div>
     <div class="cards">
       <button class="card" id="go-street" type="button" disabled><span class="icon"></span><strong>夜市大街</strong><small>珍奶魔王</small><span class="record">準備中</span></button>
       <button class="card" id="go-harbor" type="button" disabled><span class="icon"></span><strong>漁港碼頭</strong><small>章魚燒魔王</small><span class="record">準備中</span></button>
@@ -71,11 +88,12 @@
       <button type="button" id="open-dex"><strong>殭屍圖鑑</strong><span id="open-dex-note"></span></button>
       <button type="button" id="open-feats"><strong>成就</strong><span id="open-feats-note"></span></button>
     </div>
-    <p class="keys">C 投幣　M 靜音　P 暫停</p>
+    <p class="keys"><span id="key-coin">C 投幣　</span>M 靜音　P 暫停</p>
   </section>
   <section id="paused" hidden>
     <h2>暫停中</h2>
     <ul id="paused-perks" aria-label="這局的強化"></ul>
+    <p id="paused-note" hidden>雙人同樂要橫著玩，把螢幕轉回來就能繼續</p>
     <button class="go" id="resume" type="button">繼續</button>
   </section>
   <section id="shop" class="book" hidden>
@@ -114,7 +132,8 @@
   </section>
   <section id="result" hidden>
     <h2 id="result-title">收攤結算</h2>
-    <p class="score"><b id="result-tickets">0</b> 張彩票</p>
+    <p class="score"><span id="result-sum" hidden>合計</span> <b id="result-tickets">0</b> 張彩票</p>
+    <div id="result-duo" hidden></div>
     <p id="result-best"></p>
     <p id="result-extra"></p>
     <p id="result-feats" hidden></p>
