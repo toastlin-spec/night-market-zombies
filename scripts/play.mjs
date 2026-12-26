@@ -1073,8 +1073,10 @@ async function feelMore() {
   // 魔王要開著槍才會來
   await page.evaluate(() => { window.app.controls.trigger = true; });
   await until(page, () => window.app.game.boss.stage === 'tap');
+  // 先打到剩最後幾下，機器再慢也點得完
+  await page.evaluate(() => { const { game } = window.app; game.boss.hits = game.config.boss.breakHits - 4; });
   for (let i = 0; i < 40 && await page.evaluate(() => window.app.game.boss.stage === 'tap'); i++) { await page.touchscreen.tap(120 + (i % 3) * 40, 260); await wait(40); }
-  await until(page, () => window.slowed > 0 || window.app.game.boss.stage === 'idle');
+  await until(page, () => window.slowed > 0 || window.app.game.boss.stage === 'away');
   check('打擊手感：擊破魔王會放慢', (await page.evaluate(() => window.slowed)) > 0.5);
   check('手感組（手機）：沒有錯誤訊息', page.problems.length === 0, page.problems.join());
   await page.context().close();

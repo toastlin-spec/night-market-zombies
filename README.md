@@ -7,6 +7,10 @@
 - **地下車站**：從斜上方看月台，列車進站開門就放出一批怪，還有炸彈頭、小黃司機、橄欖球員和會放電的算命仙
 - **山城燈會**：殭屍從長石階走下來，天燈怪打下來會燒到底下的怪，箱子坐著礦車經過，還有鞭炮人、高蹺人、舞獅，和要追著射的花燈龍
 
+**雙人同樂**：平板橫放或用電腦，兩個人左右各一座砲台一起打，結算比誰的彩票多。平板各用自己那半邊；電腦上 1P 用 WASD 和空白鍵，2P 用滑鼠（或方向鍵和 Enter）。
+
+四個場景各有一首原創曲子，連擊越高樂器越多，魔王來了會變急；燈籠和招牌跟著拍子亮，還會下雨、放煙火。曲子由程式即時合成，暫停畫面可以只關音樂。
+
 每一局都不太一樣，打完還有東西可以收集：
 
 - **連擊**：連續打中 5 次彩票 2 倍，15 次 3 倍；打空就歸零
@@ -26,7 +30,7 @@
 npm install
 npm run dev        # 開發，邊改邊看
 npm test           # 核心規則、平衡、版面、操作測試
-npm run balance    # 每種玩家模擬 3000 局，印出平衡報表；別的場景在後面加上 harbor、station 或 hill，例如 npm run balance -- 3000 0 station
+npm run balance    # 每種玩家模擬 3000 局，印出平衡報表；別的場景在後面加上 harbor、station 或 hill，例如 npm run balance -- 3000 0 station；雙人再加 duo
 npm run daily      # 每日挑戰七種規則在四個場景各模擬 60 局，用來訂達標張數；npm run daily -- 60 hill 只跑一個場景
 npm run build      # 打包到 dist/
 ```
@@ -36,12 +40,12 @@ npm run build      # 打包到 dist/
 ```bash
 npx vite build --mode test --outDir testbuild && npx vite preview --outDir testbuild --port 4179
 node scripts/play.mjs http://localhost:4179/ shots
-# 只跑其中一組：最後加上 cards、book、daily、rules、feel、pages、play、special、harbor、station 或 hill
+# 只跑其中一組：最後加上 cards、book、daily、rules、feel、pages、play、special、harbor、station、hill、duo 或 music
 ```
 
 - `src/core/`：規則，不認得畫面，可單獨測試（`route.ts` 路線、`train.ts` 列車、`rocket.ts` 導彈、`boss.ts` 魔王、`mission.ts` 任務、`jackpot.ts` 大獎、`ally.ts` 隊友、`combo.ts` 連擊、`perks.ts` 三選一強化）
-- `src/config/`：所有數值；一個場景就是一份設定（`SCENES`），規則不判斷現在是哪個場景；兌獎所的商品在 `shop.ts`，圖鑑的介紹在 `dex.ts`，每日挑戰的規則在 `daily.ts`，成就在 `feats.ts`；車站和山城的路線、背景共用 `station.ts`、`hill.ts` 的尺寸
+- `src/config/`：所有數值；一個場景就是一份設定（`SCENES`），規則不判斷現在是哪個場景；兌獎所的商品在 `shop.ts`，圖鑑的介紹在 `dex.ts`，每日挑戰的規則在 `daily.ts`，成就在 `feats.ts`，雙人和單人不同的數值在 `duo.ts`，四首曲子的譜在 `tunes.ts`；車站和山城的路線、背景共用 `station.ts`、`hill.ts` 的尺寸
 - `src/profile.ts`：錢包、外觀、圖鑑、成就和集點卡的存檔；`src/feats.ts` 看著一局發生的事，累計成就的數字
-- `src/view/`：角色圖（`sprites.ts`）、街道（`street.ts`）、漁港（`harbor.ts`）、車站（`station.ts`、`train.ts`）、山城（`hill.ts`、`dragon.ts`）、砲台外觀和隊友服裝（`skins.ts`）、強化的牌（`cards.ts`）、兌獎所和圖鑑（`book.ts`）、每日挑戰和成就（`board.ts`）、停格和慢動作（`tempo.ts`）、魔王、特效、計分板、音效
+- `src/view/`：角色圖（`sprites.ts`）、街道（`street.ts`）、漁港（`harbor.ts`）、車站（`station.ts`、`train.ts`）、山城（`hill.ts`、`dragon.ts`）、砲台外觀和隊友服裝（`skins.ts`）、強化的牌（`cards.ts`）、兌獎所和圖鑑（`book.ts`）、每日挑戰和成就（`board.ts`）、停格和慢動作（`tempo.ts`）、玩家的砲台和準星（`gunner.ts`）、音樂（`score.ts` 決定哪一格出哪些音、`band.ts` 合成）、燈光天氣和煙火（`lights.ts`）、魔王、特效、計分板、音效
 - `public/art/`：角色圖，用 Nano Banana 繪製。清單和提示詞在 `scripts/art/characters.json`，換圖的步驟在 `scripts/art.py` 開頭
-- `src/input/`：滑鼠、觸控
+- `src/input/`：滑鼠、觸控、鍵盤（`desk.ts` 分給兩個人）
