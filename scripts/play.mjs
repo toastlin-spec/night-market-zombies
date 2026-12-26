@@ -1,4 +1,4 @@
-// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|stadium|typhoon|railway|onsen|cards|book|pages|daily|rules|feel|duo|room|music]
+// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|stadium|typhoon|railway|onsen|cards|book|pages|daily|rules|feel|duo|duotrip|room|roomtrip|music]
 // 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準。cards 和 station 很看時間，要單獨跑；harbor、hill 和出遊去的四個場景各開三四頁，不要一起跑
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -983,7 +983,7 @@ async function shopping() {
   await page.click('#dex-dragon');
   const unknown = await page.evaluate(() => [document.getElementById('dex-name').textContent, document.getElementById('dex-facts').textContent, document.getElementById('dex-dragon').className].join());
   check('圖鑑：打過的看得到名字，沒打過的只有剪影和出沒地點', known === '珍奶魔王' && unknown === '？？？,出沒：山城燈會,cell locked', unknown);
-  check('圖鑑：剛好 33 格', (await page.$$('#dex-list .cell')).length === 33 && (await page.textContent('#dex-count')) === `${found.length} / 21`);
+  check('圖鑑：剛好 33 格', (await page.$$('#dex-list .cell')).length === 33 && (await page.textContent('#dex-count')) === `${found.length} / 33`);
   check('兌獎所與圖鑑：沒有錯誤訊息', page.problems.length === 0, page.problems.join(' / '));
 }
 
@@ -1254,6 +1254,7 @@ async function duoTouch(name, viewport, place) {
   await page.tap('#party-duo');
   await page.tap('#room-here');
   check(`${name}：選雙人後，卡片顯示雙人的紀錄`, (await page.textContent('#go-street .record')).includes('300') && (await page.textContent('#go-hill .record')).includes('還沒'));
+  if (!(await page.isVisible(`#go-${place}`))) await page.tap('#flip');
   await page.tap(`#go-${place}`);
   await page.evaluate(() => { const { game } = window.app; game.config = { ...game.config, spawn: { ...game.config.spawn, cap: 0 }, airdrop: { ...game.config.airdrop, every: Infinity }, perks: { ...game.config.perks, opening: 0 } }; game.targets = []; });
   const cdp = await page.context().newCDPSession(page);
@@ -1500,6 +1501,35 @@ async function roomPlay() {
 }
 
 /** 小平板、離開房間、提早結束、轉螢幕、改回一台 */
+/** 兩台裝置玩出遊去的四個場景：各自掃射，遇到機關和魔王，每次比對都要相同 */
+async function roomTrip(places) {
+  for (const place of places) {
+    const name = `開房間${TRIPS[place].name}`;
+    const { context, a, b } = await pair(name, [{ width: 1180, height: 820 }, { width: 1024, height: 700 }]);
+    await a.click('#flip');
+    await a.click(`#go-${place}`);
+    await until(b, () => window.app.mode === 'playing' && window.app.game.time > 0.3);
+    // 讓魔王提早到，兩台在同一格改
+    const at = Math.max(...(await both(a, b, () => window.app.match.net.tick))) + 90;
+    await both(a, b, (tick) => { const { game } = window.app; const step = game.step.bind(game); let n = window.app.match.net.tick; game.step = (inputs) => { step(inputs); if (++n === tick) game.boss.clock = game.config.boss.every - 1; }; }, at);
+    for (const p of [a, b]) await p.mouse.down();
+    // 魔王來了以後再打 6 秒
+    let shot = false;
+    let end = Date.now() + 30000;
+    for (let i = 0; Date.now() < end; i++) {
+      await a.mouse.move(590 + Math.sin(i / 5) * 330, 400 + Math.cos(i / 7) * 120);
+      await b.mouse.move(512 + Math.cos(i / 6) * 300, 340 + Math.sin(i / 4) * 110);
+      if (!shot && await a.evaluate(() => window.app.game.boss.stage === 'tap')) { shot = true; end = Date.now() + 6000; await a.screenshot({ path: `${out}/${name}-魔王.png` }); await overlap(a, `${name}（魔王）`); }
+      await wait(60);
+    }
+    const [x, y] = await both(a, b, () => ({ place: window.app.place, broken: window.app.match.net.broken }));
+    const equal = await same(a, b);
+    check(`${name}：兩台同一個場景，遇過魔王，每次比對都相同`, x.place === place && y.place === place && shot && !x.broken && !y.broken && equal.equal && equal.count >= 3, JSON.stringify({ ...equal, shot, x, y }));
+    check(`${name}：沒有錯誤訊息`, [...a.problems, ...b.problems].length === 0, [...a.problems, ...b.problems].join());
+    await context.close();
+  }
+}
+
 async function roomLeave() {
   const name = '房間小平板';
   const { context, a, b } = await pair(name, [{ width: 900, height: 560 }, { width: 1366, height: 768 }], '120,0.2');
@@ -1597,7 +1627,8 @@ async function music() {
 /** 每首曲子離線算出波形：不能破音，也要比槍聲小 */
 async function loudness() {
   const page = await open({ viewport: { width: 700, height: 500 } });
-  for (const place of ['street', 'harbor', 'station', 'hill']) {
+  for (const place of ['street', 'harbor', 'station', 'hill', ...Object.keys(TRIPS)]) {
+    if (!(await page.isVisible(`#go-${place}`))) await page.click('#flip');
     await page.click(`#go-${place}`);
     await until(page, () => window.app.sound.pulse !== undefined);
     const r = await page.evaluate(async () => {
@@ -1707,6 +1738,8 @@ async function fireworks() {
 
 const groups = {
   room: [roomPlay, roomLeave],
+  roomtrip: [() => roomTrip(['stadium', 'typhoon', 'railway', 'onsen'])],
+  duotrip: [() => duoTouch('雙人平板球場', { width: 1180, height: 820 }, 'stadium'), () => duoTouch('雙人小平板溫泉', { width: 900, height: 560 }, 'onsen')],
   music: [music, loudness, weather, fireworks],
   duo: [() => duoTouch('雙人平板', { width: 1180, height: 820 }, 'street'), () => duoTouch('雙人小平板', { width: 900, height: 560 }, 'hill'), duoKeys],
   feel: [feel, feelMore],

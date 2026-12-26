@@ -322,7 +322,7 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   .panel .plate { height: 44px; width: 128px; font-size: 24px; } .panel { gap: 76px; bottom: 8px; }
   .coin { width: 96px; height: 96px; } .coin span { font-size: 21px; } .coin small { font-size: 14px; }
   #title h1 { font-size: 56px; } #title p { margin: 18px 0 10px; font-size: 16px; } #title p br { display: none; } #title .keys { margin-top: 12px; }
-  .cards, .deck { gap: 10px; } #flip { width: 38px; border-width: 3px; border-radius: 13px; } #flip span { font-size: 17px; letter-spacing: 1px; } .card { padding: 6px 4px 7px; border-width: 4px; border-radius: 16px; } .card .icon { height: 66px; } .card strong { font-size: 20px; } .card small { font-size: 14px; } .card .record { font-size: 14px; }
+  .cards, .deck { gap: 10px; } #flip { width: 38px; border-width: 3px; border-radius: 13px; } #flip span { font-size: 17px; letter-spacing: 1px; } #flip.new::after { top: -14px; right: -9px; width: 28px; height: 28px; font-size: 16px; line-height: 22px; } .card { padding: 6px 4px 7px; border-width: 4px; border-radius: 16px; } .card .icon { height: 66px; } .card strong { font-size: 20px; } .card small { font-size: 14px; } .card .record { font-size: 14px; }
   .go { font-size: 24px; padding: 8px 28px; } #result-best, #result-extra { display: inline-block; margin: 0 7px; font-size: 15px; } #result .go { min-width: 0; padding: 8px 40px; } #result .go.plain { padding: 7px 16px; }
   #menu { padding: 8px; } #menu #result:has(li:nth-child(6)) { width: min(640px, 100%); } #result { padding: 8px 20px 16px; } #result h2 { font-size: 24px; } .score { font-size: 20px; } .score b { font-size: 42px; } #result ul { margin: 6px 0 12px; } #result li { font-size: 19px; padding: 6px 2px 4px; } #result li svg { height: 40px; }
   #result:has(li:nth-child(6)) { padding: 8px 12px 14px; } #result ul:has(li:nth-child(6)) { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; } #result ul:has(li:nth-child(6)) small { font-size: 12px; white-space: nowrap; } #result ul:has(li:nth-child(8):last-child) { grid-template-columns: repeat(8, minmax(0, 1fr)); }
@@ -339,6 +339,7 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 @media (max-height: 360px) { #title #tagline { display: none; } #title .cards { margin-top: 18px; } .card .icon { height: 56px; } }
 @media (max-width: 560px) { #menu-mute { width: 40px; height: 40px; padding: 7px; top: calc(6px + env(safe-area-inset-top)); right: calc(6px + env(safe-area-inset-right)); } }
 @media (max-width: 350px) {
+  .card strong { font-size: 21px; white-space: nowrap; }
   #title h1 { font-size: 44px; } #menu-mute { width: 36px; height: 36px; padding: 6px; right: 3px; top: 3px; }
   .stamps ol { gap: 3px; } .stamps li { width: 32px; height: 32px; line-height: 26px; }
   #jackpot { padding: 0 5px; gap: 3px; } #jackpot b { min-width: 0; } #lamps { gap: 2px; } #lamps i { width: 10px; } #seats li { gap: 1px; padding: 0 4px 0 2px; }
