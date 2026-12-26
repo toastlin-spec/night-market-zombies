@@ -1,4 +1,4 @@
-// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules|feel|duo|music]
+// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules|feel|duo|room|music]
 // 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準。cards 和 station 很看時間，要單獨跑；harbor 和 hill 各開三四頁，不要一起跑
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -1087,6 +1087,7 @@ async function duoTouch(name, viewport, place) {
   const page = await open({ viewport, hasTouch: true, isMobile: true }, { best: '50', 'best.hill': '60', 'duo.best': '300' });
   await page.evaluate(() => { window.byHand = true; });
   await page.tap('#party-duo');
+  await page.tap('#room-here');
   check(`${name}：選雙人後，卡片顯示雙人的紀錄`, (await page.textContent('#go-street .record')).includes('300') && (await page.textContent('#go-hill .record')).includes('還沒'));
   await page.tap(`#go-${place}`);
   await page.evaluate(() => { const { game } = window.app; game.config = { ...game.config, spawn: { ...game.config.spawn, cap: 0 }, airdrop: { ...game.config.airdrop, every: Infinity }, perks: { ...game.config.perks, opening: 0 } }; game.targets = []; });
@@ -1176,6 +1177,7 @@ async function duoTouch(name, viewport, place) {
 async function duoKeys() {
   const page = await open({ viewport: { width: 1280, height: 720 } });
   await page.click('#party-duo');
+  await page.click('#room-here');
   await page.click('#go-street');
   await page.evaluate(() => { const { game } = window.app; game.config = { ...game.config, spawn: { ...game.config.spawn, cap: 0 } }; game.targets = []; });
   await page.mouse.move(900, 300);
@@ -1207,7 +1209,7 @@ async function duoKeys() {
 
   for (const [name, viewport, seen, usable] of [['手機直式', { width: 390, height: 844 }, false, false], ['手機橫式', { width: 932, height: 430 }, false, false], ['平板直式', { width: 768, height: 1024 }, true, false], ['平板橫式', { width: 1024, height: 700 }, true, true]]) {
     // 上次選了雙人，換到放不下的畫面要自動回到單人
-    const p = await open({ viewport, hasTouch: true, isMobile: true }, { duo: '1' });
+    const p = await open({ viewport, hasTouch: true, isMobile: true }, { duo: '2' });
     const [party, note] = [await p.isVisible('#party'), await p.isVisible('#party-note')];
     await p.tap('#go-street');
     await wait(150);
@@ -1215,6 +1217,160 @@ async function duoKeys() {
     check(`雙人：${name}${usable ? '可以玩' : seen ? '提示要橫放' : '不顯示'}`, party === seen && note === (seen && !usable) && people === (usable ? 2 : 1), JSON.stringify({ party, note, people }));
     await p.context().close();
   }
+}
+
+/** 兩台一起玩：同一個瀏覽器的兩個分頁，中間有延遲、會漏掉一些 */
+async function pair(name, [one, two], line = '50,0.1') {
+  const context = await browser.newContext();
+  const pages = [];
+  for (const viewport of [one, two]) {
+    const page = await context.newPage();
+    page.problems = [];
+    page.on('pageerror', (e) => page.problems.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') page.problems.push(m.text()); });
+    await page.setViewportSize(viewport);
+    await page.goto(`${url}?line=${line}`);
+    await page.waitForSelector('#go-street:not([disabled])', { timeout: 20000 });
+    pages.push(page);
+  }
+  const [a, b] = pages;
+  await a.click('#party-duo');
+  await a.click('#room-open');
+  await until(a, () => /^房號 \d{4}$/.test(document.getElementById('lobby-title').textContent));
+  const code = (await a.textContent('#lobby-title')).slice(3);
+  await a.screenshot({ path: `${out}/${name}1-waiting.png` });
+  await b.click('#party-duo');
+  await until(b, () => document.querySelector('#room-list button'));
+  check(`${name}：另一台看到房號，不用打字`, (await b.textContent('#room-list')) === `加入 ${code}`);
+  await b.click('#room-list button');
+  await Promise.all(pages.map((p) => until(p, () => window.app.stage === 'together')));
+  await wait(100);
+  check(`${name}：連上後只有房主能選場景`, (await a.isVisible('#go-street')) && !(await b.isVisible('#go-street')) && (await b.textContent('#lobby-title')).includes('你是 2P'));
+  await a.screenshot({ path: `${out}/${name}2-host.png` });
+  return { context, a, b, code };
+}
+const both = (a, b, fn, arg) => Promise.all([a.evaluate(fn, arg), b.evaluate(fn, arg)]);
+/** 兩台在同一格的檢查碼 */
+const marks = () => [...window.app.match.net.marks];
+const same = async (a, b) => { const [x, y] = await both(a, b, marks); const other = new Map(y); const common = x.filter(([tick]) => other.has(tick)); return { count: common.length, equal: common.every(([tick, code]) => other.get(tick) === code) }; };
+
+async function roomPlay() {
+  const name = '開房間';
+  const { context, a, b } = await pair(name, [{ width: 1180, height: 820 }, { width: 1024, height: 700 }]);
+  await a.click('#go-harbor');
+  await until(b, () => window.app.mode === 'playing' && window.app.game.time > 0.3);
+  const begin = await both(a, b, () => ({ place: window.app.place, seat: window.app.seat, who: getComputedStyle(document.querySelector(`#side${window.app.seat ? '-2' : ''} .who`), '::before').content }));
+  check(`${name}：另一台自動開始同一個場景，各坐一邊`, begin.map((s) => `${s.place}${s.seat}${s.who}`).join() === 'harbor0"1P 你",harbor1"2P 你"', JSON.stringify(begin));
+  // 各自射擊：只用自己的子彈，另一台看得到
+  await b.mouse.move(700, 300);
+  await b.mouse.down();
+  await until(a, () => window.app.game.players[1].ledger.ammo < 18);
+  await b.mouse.up();
+  const ammo = await a.evaluate(() => window.app.game.humans.map((p) => p.ledger.ammo));
+  check(`${name}：2P 開槍，1P 那台看得到，而且只用 2P 的子彈`, ammo[0] === 20 && ammo[1] < 18, String(ammo));
+  const aims = await both(a, b, () => window.app.game.players[1].aim);
+  check(`${name}：兩台看到的 2P 準星一樣`, Math.abs(aims[0].u - aims[1].u) < 1 && Math.abs(aims[0].v - aims[1].v) < 1, JSON.stringify(aims));
+  // 對方的投幣鈕按不動；按 C 只投自己的
+  const coins = () => a.evaluate(() => window.app.game.humans.map((p) => p.ledger.coins).join());
+  const coin = await a.locator('#coin-2').boundingBox();
+  await a.mouse.click(coin.x + 40, coin.y + 40);
+  await b.keyboard.press('KeyC');
+  await until(a, () => window.app.game.players[1].ledger.coins === 5);
+  check(`${name}：各投各的幣`, (await coins()) === '6,5', await coins());
+  // 三選一：兩台同時亮燈籠，輪到 2P 選
+  await until(a, () => window.app.match.net.tick > 0);
+  const lit = Math.max(...(await both(a, b, () => window.app.match.net.tick))) + 90;
+  await both(a, b, (tick) => { const { game } = window.app; const step = game.step.bind(game); let n = window.app.match.net.tick; game.step = (inputs) => { step(inputs); if (++n === tick) game.lightLamp(game.players[1]); }; }, lit);
+  await Promise.all([a, b].map((p) => until(p, () => !document.getElementById('offer').hidden)));
+  await wait(400);
+  check(`${name}：輪到的人才能選牌，另一台寫著誰在選`, (await a.textContent('#offer-title')) === '2P 正在選強化' && (await b.textContent('#offer-title')) === '2P，選一個強化！');
+  await a.keyboard.press('Digit1');
+  await a.screenshot({ path: `${out}/${name}3-offer.png` });
+  await wait(700);
+  check(`${name}：1P 按了也不會幫 2P 選`, await b.isVisible('#offer'));
+  await b.click('#offer [data-pick="1"]');
+  await Promise.all([a, b].map((p) => until(p, () => document.getElementById('offer').hidden)));
+  const picked = await both(a, b, () => window.app.game.humans.map((p) => [...p.perks.taken.keys()].join()).join('/'));
+  check(`${name}：兩台都算在 2P 身上，而且是同一張`, picked[0] === picked[1] && /^\/\w+$/.test(picked[0]), picked.join('　'));
+  // 暫停、繼續
+  await a.keyboard.press('KeyP');
+  await until(b, () => !document.getElementById('wait').hidden);
+  check(`${name}：一台暫停，另一台也停並說明`, (await b.textContent('#wait-text')) === '1P 暫停了，等一下就繼續', await b.textContent('#wait-text'));
+  const stopped = await b.evaluate(() => window.app.game.time);
+  await wait(500);
+  check(`${name}：停住時街道不會自己走`, (await b.evaluate(() => window.app.game.time)) === stopped);
+  await a.click('#resume');
+  await until(b, (t) => window.app.game.time > t + 1 && document.getElementById('wait').hidden, stopped);
+  await until(a, () => window.app.match.net.marks.size >= 4);
+  const equal = await same(a, b);
+  check(`${name}：兩台每一次比對都相同`, equal.equal && equal.count >= 3 && !(await both(a, b, () => window.app.match.net.broken)).includes(true), JSON.stringify(equal));
+  // 打完：各自存自己的彩票
+  const purse = await both(a, b, () => window.app.profile.tickets);
+  const last = Math.max(...(await both(a, b, () => window.app.match.net.tick))) + 90;
+  await both(a, b, (tick) => { const { game } = window.app; const step = game.step.bind(game); let n = window.app.match.net.tick; game.step = (inputs) => { step(inputs); if (++n !== tick) return; const [p, q] = game.humans; p.ledger.add('tickets', 'test', 400 - p.ledger.tickets); q.ledger.add('tickets', 'test', 250 - q.ledger.tickets); for (const { ledger } of [p, q]) { ledger.spend('ammo', 'test', ledger.ammo); ledger.spend('coins', 'test', ledger.coins); } }; }, last);
+  await Promise.all([a, b].map((p) => until(p, () => window.app.mode === 'result')));
+  const gained = (await both(a, b, () => window.app.profile.tickets)).map((n, i) => n - purse[i]);
+  const totals = await both(a, b, () => document.getElementById('result-tickets').textContent);
+  check(`${name}：兩台結算相同，各存各的彩票`, totals[0] === totals[1] && gained[0] >= 400 && gained[1] >= 250 && gained[1] < gained[0], JSON.stringify({ totals, gained }));
+  check(`${name}：由房主決定下一局`, (await a.isVisible('#again')) && !(await b.isVisible('#again')) && (await b.textContent('#result-wait')) === '等 1P 選下一局…' && (await b.locator('#result-duo .p2 b').textContent()) === '2P 你');
+  await b.screenshot({ path: `${out}/${name}4-result.png` });
+  await a.click('#again');
+  await until(b, () => window.app.mode === 'playing' && window.app.game.time > 0.2);
+  check(`${name}：再玩一局，另一台跟著開始`, (await both(a, b, () => window.app.match.round.id)).every((id, _, all) => id === all[0]));
+  // 其中一台關掉
+  await b.close();
+  await until(a, () => !document.getElementById('wait-end').hidden);
+  check(`${name}：對方斷線會說明，可以不等`, (await a.textContent('#wait-text')).includes('斷線'), await a.textContent('#wait-text'));
+  await a.screenshot({ path: `${out}/${name}5-gone.png` });
+  await a.click('#wait-end');
+  await until(a, () => window.app.mode === 'result' && window.app.stage === 'waiting');
+  check(`${name}：不等就結算，房間繼續開著等人`, (await a.textContent('#result-wait')) === '2P 離開房間了' && !(await a.isVisible('#again')));
+  check(`${name}：沒有錯誤訊息`, [...a.problems, ...b.problems].length === 0, [...a.problems, ...b.problems].join());
+  await context.close();
+}
+
+/** 小平板、離開房間、提早結束、轉螢幕、改回一台 */
+async function roomLeave() {
+  const name = '房間小平板';
+  const { context, a, b } = await pair(name, [{ width: 900, height: 560 }, { width: 1366, height: 768 }], '120,0.2');
+  for (const [p, who] of [[a, '房主'], [b, '加入的人']]) {
+    const spill = await p.evaluate(() => { const m = document.getElementById('menu'); return m.scrollHeight - m.clientHeight; });
+    check(`${name}：${who}的選單放得下`, spill <= 0, String(spill));
+  }
+  await a.click('#go-hill');
+  await until(b, () => window.app.mode === 'playing' && window.app.game.time > 1);
+  // 轉直：兩台都停；轉回來才能繼續
+  await a.setViewportSize({ width: 560, height: 900 });
+  await until(b, () => !document.getElementById('wait').hidden);
+  check(`${name}：轉直會暫停，另一台會等`, (await a.isDisabled('#resume')) && (await a.isVisible('#paused-note')));
+  await a.setViewportSize({ width: 900, height: 560 });
+  await a.screenshot({ path: `${out}/${name}3-paused.png` });
+  await a.click('#give-up');
+  await Promise.all([a, b].map((p) => until(p, () => window.app.mode === 'result')));
+  check(`${name}：一台結束，另一台也結算`, (await b.textContent('#result-best')) === '對方先結算了', await b.textContent('#result-best'));
+  await a.click('#switch');
+  await wait(200);
+  check(`${name}：換場景時還在房間裡`, (await a.isVisible('#go-street')) && (await a.textContent('#lobby-title')) === '連上了，你是 1P');
+  await b.click('#switch');
+  await b.click('#room-leave');
+  await until(a, () => document.getElementById('lobby').dataset.stage === 'waiting');
+  check(`${name}：2P 離開，房主回去等人`, (await a.textContent('#lobby-text')).startsWith('2P 離開了'));
+  await a.click('#party-solo');
+  await until(b, () => !document.querySelector('#room-list button'));
+  await a.click('#go-street');
+  await wait(200);
+  check(`${name}：改成單人就離開房間，照常一個人玩`, (await a.evaluate(() => window.app.game.humans.length)) === 1 && (await a.evaluate(() => window.app.stage)) === 'alone');
+  check(`${name}：沒有錯誤訊息`, [...a.problems, ...b.problems].length === 0, [...a.problems, ...b.problems].join());
+  await context.close();
+
+  const alone = await open({ viewport: { width: 1180, height: 820 } });
+  await alone.click('#party-duo');
+  await until(alone, () => document.getElementById('lobby').dataset.stage === 'none');
+  check('房間：連不上時說明，還是可以兩個人玩一台', (await alone.textContent('#lobby-title')) === '這裡連不上房間' && (await alone.isVisible('#room-here')) && !(await alone.isVisible('#room-open')));
+  await alone.screenshot({ path: `${out}/房間連不上.png` });
+  await alone.click('#room-here');
+  check('房間：改成一台後可以改回來', (await alone.isVisible('#go-street')) && (await alone.isVisible('#room-back')));
+  await alone.context().close();
 }
 
 /** 音樂現在的樣子 */
@@ -1380,6 +1536,7 @@ async function fireworks() {
 }
 
 const groups = {
+  room: [roomPlay, roomLeave],
   music: [music, loudness, weather, fireworks],
   duo: [() => duoTouch('雙人平板', { width: 1180, height: 820 }, 'street'), () => duoTouch('雙人小平板', { width: 900, height: 560 }, 'hill'), duoKeys],
   feel: [feel, feelMore],

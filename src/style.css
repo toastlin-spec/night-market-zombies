@@ -411,3 +411,23 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   #hud.duo #seats li:nth-child(2) { width: 74px; grid-template: auto / 28px 1fr; padding: 0 7px 0 3px; column-gap: 2px; align-items: center; } #hud.duo #seats .face { grid-row: auto; } #hud.duo #seats .face svg { width: 28px; } #hud.duo #seats b { font-size: 17px; }
 }
 @media (prefers-reduced-motion: reduce) { .perk, #offer { animation: none; } #lamps i.lit { animation: none; } .coin.call, .tickets.bump b, #special-title, .mission.done { animation: none; } .coin.call { box-shadow: 0 0 0 8px var(--yellow); } }
+/* 兩台一起玩：選單的房間面板 */
+#lobby { display: grid; justify-items: center; align-content: center; gap: 12px; margin: 0 auto; width: min(640px, 100%); min-height: 230px; padding: 20px 22px 16px; background: #2a1850; border: 5px solid var(--yellow); border-radius: 20px; box-shadow: 0 7px 0 #0d0620; }
+#title #lobby p { margin: 0; } #title #lobby-title { font-size: 34px; line-height: 1.25; text-shadow: none; } #title #lobby-text { font-size: 19px; line-height: 1.5; color: #d8cdf5; text-shadow: none; text-wrap: balance; } #lobby-text:empty { display: none; }
+#lobby[data-stage="waiting"] #lobby-title { font-size: 52px; letter-spacing: .04em; color: var(--yellow); }
+#room-list { display: contents; } #lobby .actions { margin-top: 4px; }
+#room-here, #room-back { font: inherit; font-size: 17px; padding: 6px 14px; color: #cdbdf0; background: none; border: 0; border-radius: 10px; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; } #room-here:hover, #room-back:hover { color: var(--cream); background: #3d2670; }
+#room-back { display: block; margin: -8px auto 14px; }
+/* 房主連上後，面板縮成一條，把位置讓給場景卡片 */
+#lobby:has(~ .cards:not([hidden])) { grid-template-columns: auto auto auto; align-items: center; gap: 4px 16px; width: max-content; max-width: 100%; min-height: 0; margin-bottom: 20px; padding: 8px 10px 8px 20px; border-width: 4px; box-shadow: none; }
+#lobby:has(~ .cards:not([hidden])) #lobby-title { font-size: 24px; } #lobby:has(~ .cards:not([hidden])) .actions { margin: 0; } #lobby:has(~ .cards:not([hidden])) .go { font-size: 17px; padding: 5px 14px; border-width: 4px; border-radius: 13px; }
+#title.together #party { margin-top: 34px; }
+@media (max-height: 740px) { #title.together #party { margin-top: 18px; } #lobby { min-height: 196px; padding: 14px 20px 12px; gap: 8px; } #title #lobby-title { font-size: 28px; } #title #lobby-text { font-size: 17px; } #lobby[data-stage="waiting"] #lobby-title { font-size: 44px; } #lobby .go { font-size: 25px; padding: 9px 28px; } #lobby .go.plain { font-size: 18px; padding: 7px 18px; } #room-back { margin: -4px auto 10px; padding: 2px 14px; } }
+@media (max-height: 640px) { #title.together #party { margin-top: 12px; } #lobby { min-height: 0; } #title #tagline-room { display: none; } #title:not(.together) #tagline-room:not([hidden]) + #party { margin-top: 16px; } }
+/* 兩台一起玩：自己那邊標「你」，對方那邊只能看 */
+#hud[data-me="1"] #side .who::before { content: '1P 你'; } #hud[data-me="2"] #side-2 .who::before { content: '2P 你'; }
+#hud[data-me="1"] #side-2 .coin, #hud[data-me="2"] #side .coin { pointer-events: none; opacity: .5; animation: none; box-shadow: none; }
+#hud.duo #offer.theirs { background: #160a2c80; } #offer.theirs .deal { pointer-events: none; opacity: .75; } #hud.duo #offer.theirs .keys { display: none; }
+#wait { position: absolute; inset: 0; pointer-events: auto; display: grid; align-content: center; justify-items: center; gap: 20px; padding: 16px; background: #160a2ca8; animation: fade .2s; }
+#wait p { padding: 12px 28px; font-size: 32px; text-align: center; background: var(--ink); border: 4px solid var(--cream); border-radius: 18px; }
+#paused-room { margin: -8px 0 18px; font-size: 18px; color: #d8cdf5; } #result-wait { margin: 0 0 12px; font-size: 20px; color: var(--yellow); }

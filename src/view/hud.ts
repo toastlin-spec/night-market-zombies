@@ -33,6 +33,8 @@ export interface Result {
   fresh: ReadonlySet<string>;
   /** 雙人時兩個人各自的成績；單人是空的 */
   each: readonly { tickets: number; combo: number }[];
+  /** 兩台一起玩時，這台是哪一位 */
+  me?: number;
 }
 
 interface Note { text: string; left: number }
@@ -48,6 +50,7 @@ const CROWN = '<svg class="crown" viewBox="0 0 48 34" aria-label="張數比較�
 /** 觸控裝置沒有滑鼠，操作說明不同 */
 const TOUCH = matchMedia('(hover: none)').matches;
 const HOW = TOUCH ? ['按住左半邊就能射擊', '按住右半邊就能射擊'] : ['WASD 移動，按住空白鍵射擊', '滑鼠瞄準，按住左鍵射擊'];
+const HOW_FAR = TOUCH ? '這是你的砲台，按住畫面就能射擊' : '這是你的砲台，按住左鍵射擊';
 
 /** 計分板：只在數字改變時更新網頁元件。 */
 export class Hud {
@@ -59,6 +62,8 @@ export class Hud {
   private notes: Note[] = [];
   private clock = 0;
   private offer: Offer | undefined;
+  /** 兩台一起玩時這台是哪一位；同一台或單人是 undefined */
+  private me: number | undefined;
 
   constructor() {
     for (const [id, { boss }] of Object.entries(SCENES)) $(`go-${id}`).querySelector('.icon')!.innerHTML = bossIcon(boss.kind);
@@ -66,7 +71,10 @@ export class Hud {
   }
 
   /** 一個人玩還是兩個人玩 */
-  party(duo: boolean): void {
+  party(duo: boolean, me?: number): void {
+    this.me = me;
+    $('hud').dataset.me = me === undefined ? '' : String(me + 1);
+    this.wait(undefined);
     $('hud').classList.toggle('duo', duo);
     $('side-2').hidden = $('total').hidden = !duo;
     $('best').hidden = duo;
@@ -87,7 +95,7 @@ export class Hud {
     const shared = () => this.lamp(game) || this.noted(this.notes, passed) || this.seer(game) || this.sky(game);
     if (duo) {
       this.text('hint', busy ? '' : shared());
-      tips.forEach(({ aim, how }, i) => { const { id, notes } = this.sides[i]!; this.text(id('tip'), busy ? '' : aim || this.noted(notes, passed) || how); });
+      tips.forEach(({ aim, how }, i) => { const { id, notes } = this.sides[i]!; this.text(id('tip'), busy || (this.me ?? i) !== i ? '' : aim || this.noted(notes, passed) || how); });
       this.text('total-value', String(game.humans.reduce((sum, p) => sum + p.ledger.tickets, 0)));
     } else this.text('hint', busy ? '' : tips[0]!.aim || shared() || tips[0]!.how);
     this.jackpot(game);
@@ -100,6 +108,7 @@ export class Hud {
     const { id } = side;
     const { ammo, coins, tickets } = player.ledger;
     const duo = game.humans.length > 1;
+    const theirs = (this.me ?? player.index) !== player.index;
     this.text(id('ammo-value'), String(ammo));
     this.text(id('coin-value'), String(coins));
     if (this.text(id('ticket-value'), String(tickets))) {
@@ -108,7 +117,7 @@ export class Hud {
     }
     const low = ammo <= CONFIG.lowAmmo;
     const lender = coins === 0 && low ? game.lender(player) : undefined;
-    const can = coins > 0 || !!lender;
+    const can = !theirs && (coins > 0 || !!lender);
     if (this.changed(id('low'), String(low))) $(id('ammo')).classList.toggle('low', low);
     if (this.changed(id('call'), String(low && can))) $(id('coin')).classList.toggle('call', low && can);
     if (this.changed(id('coin-off'), String(!can))) $<HTMLButtonElement>(id('coin')).disabled = !can;
@@ -122,7 +131,7 @@ export class Hud {
     this.text(id('mission-reward'), `獎 ${reward} 張`);
     this.combo(game, player, id);
     const aim = !player.launcher.aiming ? '' : holding ? '移到怪最多的地方，放開就發射！' : '按住瞄準，放開就發射！';
-    if (ammo > 0) return { aim, how: hasFired ? '' : duo ? HOW[player.index]! : '瞄準殭屍，按住就能連發' };
+    if (ammo > 0) return { aim, how: hasFired ? '' : this.me !== undefined ? HOW_FAR : duo ? HOW[player.index]! : '瞄準殭屍，按住就能連發' };
     return { aim, how: coins > 0 ? '沒子彈了，按投幣！' : lender ? `沒代幣了，向 ${lender.index + 1}P 借一枚！` : duo ? `子彈用完了，幫 ${2 - player.index}P 加油！` : '子彈用完了' };
   }
 
@@ -145,9 +154,11 @@ export class Hud {
     $('offer').hidden = !offer;
     if (!offer) return;
     const duo = humans.length > 1;
+    const theirs = (this.me ?? offer.player) !== offer.player;
+    $('offer').classList.toggle('theirs', theirs);
     // 雙人時牌放在輪到的人那一半，另一個人才不會按到
     $('offer').dataset.side = duo ? String(offer.player + 1) : '';
-    $('offer-title').textContent = duo ? `${offer.player + 1}P，選一個強化！` : '燈籠亮了，選一個強化！';
+    $('offer-title').textContent = theirs ? `${offer.player + 1}P 正在選強化` : duo ? `${offer.player + 1}P，選一個強化！` : '燈籠亮了，選一個強化！';
     $('offer-wait').hidden = !duo;
     $('offer-wait').textContent = `${offer.player + 1}P 選好就繼續`;
     $('offer-cards').innerHTML = cardsHtml(offer.cards, (id) => players[offer.player]!.perks.level(id));
@@ -164,13 +175,23 @@ export class Hud {
 
   /** player：雙人時只給這個人看 */
   note(text: string, seconds = 2.4, player?: number): void {
+    if (player !== undefined && (this.me ?? player) !== player) return;
     this.queue(player).push({ text, left: seconds });
   }
 
   /** 剛選好時，用一行字說明效果 */
   chose(id: PerkId, level: number, player: number): void {
+    if ((this.me ?? player) !== player) return;
     this.queue(player).unshift({ text: `${perkName(id)}：${perkText(id, level)}`, left: 2.2 });
     this.lampUntil = 0;
+  }
+
+  /** 兩台一起玩，停下來等對方時蓋在畫面上 */
+  wait(why: { text: string; leave: boolean } | undefined): void {
+    if (!this.changed('wait', why ? `${why.text}${why.leave}` : '')) return;
+    $('wait').hidden = !why;
+    $('wait-text').textContent = why?.text ?? '';
+    $('wait-end').hidden = !why?.leave;
   }
 
   private queue(player: number | undefined): Note[] {
@@ -276,11 +297,11 @@ export class Hud {
     }
   }
 
-  result({ place, title, proud, tickets, note, extra, feats, tally, fresh, each }: Result): void {
+  result({ place, title, proud, tickets, note, extra, feats, tally, fresh, each, me }: Result): void {
     const most = Math.max(...each.map((p) => p.tickets));
     $('result-duo').hidden = each.length === 0;
     $('result-sum').hidden = each.length === 0;
-    $('result-duo').innerHTML = each.map((p, i) => `<p class="p${i + 1}">${p.tickets === most ? CROWN : ''}<b>${i + 1}P</b><strong>${p.tickets}</strong><small>最長連擊 ${p.combo}</small></p>`).join('');
+    $('result-duo').innerHTML = each.map((p, i) => `<p class="p${i + 1}">${p.tickets === most ? CROWN : ''}<b>${i + 1}P${i === me ? ' 你' : ''}</b><strong>${p.tickets}</strong><small>最長連擊 ${p.combo}</small></p>`).join('');
     $('result').classList.toggle('record', proud);
     $('result-title').textContent = title;
     $('result-tickets').textContent = String(tickets);

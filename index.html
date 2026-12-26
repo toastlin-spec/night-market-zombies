@@ -62,6 +62,11 @@
     </div>
     <p id="offer-wait" hidden></p>
   </div>
+  <!-- 兩台一起玩時，停下來等對方 -->
+  <div id="wait" role="status" hidden>
+    <p id="wait-text"></p>
+    <button class="go plain" id="wait-end" type="button" hidden>不等了，直接結算</button>
+  </div>
 </div>
 
 <div id="menu">
@@ -75,11 +80,23 @@
       <p class="touch">兩個人並肩坐，<br><b class="p1">1P</b> 按左半邊，<b class="p2">2P</b> 按右半邊。</p>
       <p class="mouse"><b class="p1">1P</b> WASD 移動，空白鍵射擊，C 投幣<br><b class="p2">2P</b> 滑鼠瞄準和射擊，或用方向鍵、Enter；/ 投幣</p>
     </div>
+    <button id="room-back" type="button" hidden>改成平板和筆電一起玩</button>
+    <p id="tagline-room" hidden>一人一台，各自瞄準，<br>同一條街、同一批殭屍。</p>
     <div id="party" role="group" aria-label="幾個人玩" hidden>
       <button type="button" id="party-solo" aria-pressed="true">單人</button>
       <button type="button" id="party-duo" aria-pressed="false">雙人同樂<small id="party-note" hidden>請把螢幕橫放</small></button>
     </div>
-    <div class="cards">
+    <div id="lobby" hidden>
+      <p id="lobby-title" role="status"></p>
+      <p id="lobby-text"></p>
+      <div class="actions">
+        <span id="room-list"></span>
+        <button class="go" id="room-open" type="button">開房間</button>
+        <button class="go plain" id="room-leave" type="button">取消</button>
+      </div>
+      <button id="room-here" type="button">只有一台？兩個人一起玩這一台</button>
+    </div>
+    <div class="cards" id="cards">
       <button class="card" id="go-street" type="button" disabled><span class="icon"></span><strong>夜市大街</strong><small>珍奶魔王</small><span class="record">準備中</span></button>
       <button class="card" id="go-harbor" type="button" disabled><span class="icon"></span><strong>漁港碼頭</strong><small>章魚燒魔王</small><span class="record">準備中</span></button>
       <button class="card" id="go-station" type="button" disabled><span class="icon"></span><strong>地下車站</strong><small>算命仙</small><span class="record">準備中</span></button>
@@ -96,10 +113,12 @@
   <section id="paused" hidden>
     <h2>暫停中</h2>
     <ul id="paused-perks" aria-label="這局的強化"></ul>
+    <p id="paused-room" hidden></p>
     <p id="paused-note" hidden>雙人同樂要橫著玩，把螢幕轉回來就能繼續</p>
     <div class="actions">
       <button class="go" id="resume" type="button">繼續</button>
       <button class="go plain" id="music" type="button">音樂：開</button>
+      <button class="go plain" id="give-up" type="button" hidden>結束這一局</button>
     </div>
   </section>
   <section id="shop" class="book" hidden>
@@ -144,6 +163,7 @@
     <p id="result-extra"></p>
     <p id="result-feats" hidden></p>
     <ul id="result-list"></ul>
+    <p id="result-wait" role="status" hidden></p>
     <div class="actions">
       <button class="go" id="again" type="button">再玩一局</button>
       <button class="go plain" id="switch" type="button">換場景</button>

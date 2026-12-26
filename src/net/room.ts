@@ -123,9 +123,6 @@ export class Room {
       if (card?.room === this.code && card.with === me) {
         this.stage = 'together';
         this.missing = 0;
-        // 房主之前開過的局不算
-        const old = (peer!.data.game as Partial<Round> | null)?.id;
-        if (typeof old === 'number' && this.now() - this.asked < 100) this.seen = old;
       } else if (card?.with) this.leave('那個房間滿了');
       else if (this.now() - this.asked > ASK) this.leave('沒有加入成功，再按一次看看');
       return;
