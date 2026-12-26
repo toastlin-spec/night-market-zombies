@@ -59,10 +59,13 @@ body {
 #seats li:nth-child(3) { left: calc(50% + 226px); border-color: #ff7486; }
 
 #tools { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); display: flex; gap: 10px; }
-#tools button { width: 46px; height: 46px; padding: 9px; background: var(--ink); border: 3px solid var(--cream); border-radius: 12px; color: var(--cream); }
-#tools svg { display: block; fill: currentColor; }
-#mute .on, #mute .off { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; }
-#mute[aria-pressed="false"] .off, #mute[aria-pressed="true"] .on { display: none; }
+#tools button, #menu-mute { width: 46px; height: 46px; padding: 9px; background: var(--ink); border: 3px solid var(--cream); border-radius: 12px; color: var(--cream); }
+#tools svg, #menu-mute svg { display: block; fill: currentColor; }
+:is(#mute, #menu-mute) :is(.on, .off) { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; }
+:is(#mute, #menu-mute)[aria-pressed="false"] .off, :is(#mute, #menu-mute)[aria-pressed="true"] .on { display: none; }
+#menu-mute { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); cursor: pointer; }
+/* 燈塔的光會自己轉；減少動態效果時才用背景裡固定的那一道 */
+@media (prefers-reduced-motion: no-preference) { .beam { display: none; } }
 
 .panel { position: absolute; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: grid; grid-template-columns: 1fr 1fr; gap: 92px; }
 .panel .plate { display: flex; align-items: center; gap: 10px; height: 56px; width: 168px; padding: 0 16px; font-size: 32px; line-height: 1; }
@@ -321,7 +324,9 @@ button:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
   .doors { flex-wrap: nowrap; } .doors button { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 0; padding: 4px; } .doors strong { font-size: 17px; line-height: 1.3; } .doors span { font-size: 15px; line-height: 1.3; }
 }
 @media (max-height: 360px) { #title #tagline { display: none; } #title .cards { margin-top: 18px; } .card .icon { height: 56px; } }
+@media (max-width: 560px) { #menu-mute { width: 40px; height: 40px; padding: 7px; top: calc(6px + env(safe-area-inset-top)); right: calc(6px + env(safe-area-inset-right)); } }
 @media (max-width: 350px) {
+  #title h1 { font-size: 44px; } #menu-mute { width: 36px; height: 36px; padding: 6px; right: 3px; top: 3px; }
   .stamps ol { gap: 3px; } .stamps li { width: 32px; height: 32px; line-height: 26px; }
   #jackpot { padding: 0 5px; gap: 3px; } #jackpot b { min-width: 0; } #lamps { gap: 2px; } #lamps i { width: 10px; } #seats li { gap: 1px; padding: 0 4px 0 2px; }
 }

@@ -29,8 +29,8 @@ function sky(rng: () => number): string {
     o += `<rect x="${f1(x)}" y="${f1(2 - rng() * top)}" width="4" height="4" fill="${i % 4 ? '#ffd77a' : '#ff9d5a'}" opacity=".85"/>`;
   }
   // 防波堤和燈塔
-  o += `<path d="M330-62L1500-118V-20Z" fill="#fff3b0" opacity=".16"/><path d="M120 8L150-4H1500V8Z" fill="#0f3249"/>`;
-  o += `<g><path d="M314-4L320-56H340L346-4Z" fill="#fff4e0"/><path d="M317-34H343L344-20H316ZM319-52H341L342-44H318Z" fill="#ff4d6d"/><rect x="320" y="-68" width="20" height="13" rx="3" fill="#ffe89a"/><path d="M316-68L330-80 344-68Z" fill="#ff4d6d"/><circle cx="330" cy="-62" r="26" fill="url(#glow)" opacity=".7"/></g>`;
+  o += `<path class="beam" d="M330-62L1500-118V-20Z" fill="#fff3b0" opacity=".16"/><path d="M120 8L150-4H1500V8Z" fill="#0f3249"/>`;
+  o += `<g><path d="M314-4L320-56H340L346-4Z" fill="#fff4e0"/><path d="M317-34H343L344-20H316ZM319-52H341L342-44H318Z" fill="#ff4d6d"/><rect class="beacon" x="320" y="-68" width="20" height="13" rx="3" fill="#ffe89a"/><path d="M316-68L330-80 344-68Z" fill="#ff4d6d"/><circle cx="330" cy="-62" r="26" fill="url(#glow)" opacity=".7"/></g>`;
   return o;
 }
 

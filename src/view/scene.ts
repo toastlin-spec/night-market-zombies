@@ -8,6 +8,7 @@ import type { Aim, GameEvent, Spot, Target } from '../core/types';
 import { BossView } from './boss';
 import { DragonView } from './dragon';
 import { JackpotView } from './jackpot';
+import { Lights, type Beat } from './lights';
 import { OctopusView } from './octopus';
 import { drawBar, drawBolt, type Point } from './effects';
 import { Gunner, PLAYER_TINTS } from './gunner';
@@ -120,6 +121,10 @@ export class StreetScene extends Phaser.Scene {
   private worn = { turret: 'turret-classic', reticle: 'reticle-classic' };
   private place: SceneId = 'street';
   private camera = CONFIG.camera;
+  /** 招牌、燈籠、天氣和煙火 */
+  fair!: Lights;
+  /** 音樂的節奏，主程式每一格更新 */
+  beat: Beat = { pulse: undefined, pace: 2, level: 1 };
 
   private actors = new Map<number, Actor>();
   private idle: Image[] = [];
@@ -150,6 +155,7 @@ export class StreetScene extends Phaser.Scene {
     const walkers = new Set([...Object.keys(CONFIG.monsters), ...Object.values(CRATES), 'airdrop']);
     for (const [key, canvas] of this.art) if (!walkers.has(key.split('-')[0]!)) this.textures.addCanvas(key, canvas);
     this.loadWalkers();
+    this.fair = new Lights(this, { back: DEPTH.train - 0.4, front: DEPTH.boss - 1 });
     this.sparks = this.add.graphics().setDepth(DEPTH.tracer);
     this.bars = this.add.graphics().setDepth(DEPTH.fx - 1);
     this.train = new TrainView(this.add.graphics().setDepth(DEPTH.train));
@@ -219,6 +225,7 @@ export class StreetScene extends Phaser.Scene {
     const frozen = game.boss.active || game.jackpot.active || !!game.offer;
     const active = armed ? this.gunners.slice(0, game.humans.length) : [];
     this.bars.clear();
+    this.fair.draw(this.layout, this.density, dt, this.beat, game.train?.stage === 'arrive', frozen);
     this.train.draw(this.place === 'station' ? game.train : undefined, this.layout, frozen ? 0 : lead);
     const zones = active.map((g) => g.zone(game, this.layout));
     const caught = new Set(zones.flatMap((z) => z?.caught ?? []));
@@ -543,6 +550,7 @@ export class StreetScene extends Phaser.Scene {
   }
 
   private breakBoss(x: number, y: number, scale: number, bits: 'pearl' | 'spark'): void {
+    this.fair.celebrate(5, this.layout);
     this.shake = 1;
     this.flash('glow', x, y, 4 * scale, 520, 0.4);
     this.burst(bits, 34, x, y, scale * 1.3);
@@ -564,6 +572,7 @@ export class StreetScene extends Phaser.Scene {
     if (stage === 'enter') this.banner('pop-stall', 0.42, 0.5, 700);
     if (stage === 'gone') this.banner('pop-gone', 0.42, 0.5);
     if (stage !== 'won') return;
+    this.fair.celebrate(8, this.layout);
     // 獎池金額每次不同，字樣當場畫
     if (this.textures.exists('pop-won')) this.textures.remove('pop-won');
     this.textures.addCanvas('pop-won', label(`大獎 +${tickets}`, 128, '#ffd93b'));

@@ -191,6 +191,22 @@ export async function createArt(): Promise<Art> {
   art.set('glow', radial(256, [[0, 'rgba(255,250,214,1)'], [0.3, 'rgba(255,214,80,.95)'], [0.6, 'rgba(255,138,20,.55)'], [1, 'rgba(255,90,0,0)']]));
   art.set('shadow', radial(128, [[0, 'rgba(8,2,20,.6)'], [0.6, 'rgba(8,2,20,.45)'], [1, 'rgba(8,2,20,0)']]));
   art.set('smoke', radial(128, [[0, 'rgba(255,240,250,.9)'], [0.55, 'rgba(226,190,226,.55)'], [1, 'rgba(200,160,210,0)']]));
+  // 燈塔的光：從左邊的一點往右張開，越遠越淡
+  art.set('searchlight', canvas(256, 128, (g) => {
+    const fade = g.createLinearGradient(0, 0, 256, 0);
+    fade.addColorStop(0, 'rgba(255,240,176,.75)');
+    fade.addColorStop(0.35, 'rgba(255,240,176,.4)');
+    fade.addColorStop(1, 'rgba(255,240,176,0)');
+    g.fillStyle = fade;
+    for (const half of [62, 34]) {
+      g.beginPath();
+      g.moveTo(0, 62);
+      g.lineTo(256, 64 - half);
+      g.lineTo(256, 64 + half);
+      g.lineTo(0, 66);
+      g.fill();
+    }
+  }));
   art.set('ring', canvas(256, 256, (g) => {
     g.lineWidth = 14;
     g.strokeStyle = '#fff3c0';

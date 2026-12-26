@@ -1,8 +1,15 @@
+import type { Tune } from '../config/tunes';
+import { Band } from './band';
+import type { Mood } from './score';
+
 /** 音效全部即時合成，不需要音檔。瀏覽器規定要在點擊後才能出聲，所以由 unlock 建立。 */
 export type SoundName =
   | 'pistol' | 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework' | 'cracker' | 'sky' | 'shock' | 'trainIn' | 'trainOpen' | 'trainOut' | 'aim' | 'launch' | 'impact' | 'boss' | 'tap' | 'broken' | 'mission' | 'lamp' | 'stall' | 'pop' | 'jackpot' | 'gone' | 'empty' | 'hit' | 'kill' | 'bigKill' | 'explode' | 'coin' | 'ammo' | 'weapon' | 'over' | 'record' | 'combo' | 'comboLost' | 'offer' | 'perk' | 'buy' | 'feat' | 'weak' | 'evolve';
 
 const MIN_GAP: Partial<Record<SoundName, number>> = { hit: 0.045, kill: 0.05, explode: 0.08, empty: 0.25, tap: 0.04, shock: 0.12, cracker: 0.06, weak: 0.06 };
+
+/** 整體音量，後面還有限幅器，不會破音 */
+const LOUDNESS = 0.8;
 
 export class Sound {
   private ctx: AudioContext | undefined;
@@ -14,7 +21,11 @@ export class Sound {
   /** 接下來的聲音從哪一邊出來：-1 左、0 中間、1 右 */
   side = 0;
 
-  constructor(public muted: boolean) {}
+  private band: Band | undefined;
+  private drizzle: GainNode | undefined;
+
+  /** music：靜音之外，音樂可以單獨關掉 */
+  constructor(public muted: boolean, public music = true) {}
 
   unlock(): void {
     try {
@@ -22,13 +33,14 @@ export class Sound {
         const ctx = new AudioContext();
         const limiter = ctx.createDynamicsCompressor();
         this.out = ctx.createGain();
-        this.out.gain.value = this.muted ? 0 : 0.5;
+        this.out.gain.value = this.muted ? 0 : LOUDNESS;
         this.out.connect(limiter).connect(ctx.destination);
         this.pans = [-0.55, 0.55].map((pan) => { const p = new StereoPannerNode(ctx, { pan }); p.connect(this.out!); return p; });
         this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
         const data = this.noise.getChannelData(0);
         for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
         this.ctx = ctx;
+        this.band = new Band(ctx, this.out, this.noise);
       }
       // 使用者未允許播放時會拒絕；遊戲照常進行
       void this.ctx.resume().catch(() => undefined);
@@ -39,7 +51,40 @@ export class Sound {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.out) this.out.gain.value = muted ? 0 : 0.5;
+    if (this.out) this.out.gain.value = muted ? 0 : LOUDNESS;
+  }
+
+  /** 每一格畫面呼叫：現在該演奏哪一首、什麼氣氛 */
+  conduct(tune: Tune, mood: Mood, level: number): void {
+    const { band, ctx } = this;
+    if (!band || ctx?.state !== 'running') return;
+    if (this.muted || !this.music) return band.stop();
+    band.play(tune, mood, level);
+    band.tick();
+  }
+
+  /** 音樂的拍點，給燈光用；沒在演奏是 undefined */
+  get pulse(): number | undefined {
+    return this.band?.pulse;
+  }
+
+  /** 雨聲，0 是停 */
+  rain(volume: number): void {
+    const { ctx } = this;
+    if (!ctx || (!this.drizzle && volume === 0)) return;
+    if (!this.drizzle) {
+      const src = new AudioBufferSourceNode(ctx, { buffer: this.noise!, loop: true });
+      const [low, high] = [new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 3200 }), new BiquadFilterNode(ctx, { type: 'highpass', frequency: 700 })];
+      this.drizzle = new GainNode(ctx, { gain: 0 });
+      src.connect(low).connect(high).connect(this.drizzle).connect(this.out!);
+      src.start();
+    }
+    this.drizzle.gain.setTargetAtTime(volume, ctx.currentTime, 0.6);
+  }
+
+  /** 選單和回到這一頁時：曾經出過聲才恢復，不會自己突然響起來 */
+  wake(): void {
+    if (this.ctx) this.unlock();
   }
 
   suspend(): void {

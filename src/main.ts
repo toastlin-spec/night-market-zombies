@@ -3,6 +3,7 @@ import { CONFIG, SCENES, type SceneId } from './config';
 import { duoOf } from './config/duo';
 import { DAILY, dailyOf, RULES, type Daily } from './config/daily';
 import { GUNS, PLACES as PLACE_NAMES, type DexId } from './config/dex';
+import { TUNES } from './config/tunes';
 import { FEATS, type FeatId } from './config/feats';
 import { Game, TICKS_PER_SECOND } from './core/game';
 import { isBig, isMonster } from './core/geometry';
@@ -17,6 +18,7 @@ import { amount, Book } from './view/book';
 import { $, Hud, type Tally } from './view/hud';
 import { layoutFor, toAim } from './view/layout';
 import { StreetScene } from './view/scene';
+import { paceOf, type Mood } from './view/score';
 import { drawHarbor } from './view/harbor';
 import { drawHill } from './view/hill';
 import { drawStation } from './view/station';
@@ -79,13 +81,15 @@ class App {
   private readonly book: Book;
   private readonly desk = new Desk();
   private readonly hud = new Hud();
-  private readonly sound = new Sound(load('muted') === '1');
+  private readonly sound = new Sound(load('muted') === '1', load('music') !== '0');
+  /** 上次告訴音效的雨勢 */
+  private wet = 0;
 
   constructor(private readonly scene: StreetScene, private readonly phaser: Phaser.Game, rocket: HTMLCanvasElement) {
     this.book = new Book(this.profile, rocket, (bought) => this.traded(bought));
     this.dress();
     this.desk.bind($('stage'));
-    scene.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scene.calm = scene.fair.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     scene.onShake = (x, y) => { $('stage').style.transform = x || y ? `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` : ''; };
     scene.onFrame = (delta) => this.frame(delta);
 
@@ -103,7 +107,10 @@ class App {
     $('offer').addEventListener('click', (e) => { if (e.detail === 0) choose(e); });
     $('resume').addEventListener('click', () => this.resume());
     $('pause').addEventListener('click', () => this.pause());
-    $('mute').addEventListener('click', () => this.toggleMute());
+    for (const id of ['mute', 'menu-mute']) $(id).addEventListener('click', () => this.toggleMute());
+    $('music').addEventListener('click', () => this.toggleMusic());
+    // 瀏覽器要等玩家點過畫面才准出聲，選單的音樂從第一次點擊開始
+    $('menu').addEventListener('click', () => { if (this.mode !== 'paused') this.sound.unlock(); });
     // 另一手正在瞄準時，瀏覽器不會送出 click，所以投幣用 pointerdown；detail 為 0 是鍵盤觸發
     this.desk.players.forEach((controls, i) => {
       const coin = $(i ? 'coin-2' : 'coin');
@@ -113,7 +120,11 @@ class App {
     addEventListener('keydown', (e) => this.key(e));
     addEventListener('keyup', (e) => { if (!this.desk.key(e.code, false) && e.code === 'Space') this.controls.tapKey(false); });
     addEventListener('blur', () => this.desk.release());
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); });
+    document.addEventListener('visibilitychange', () => {
+      this.pause();
+      if (document.hidden) this.sound.suspend();
+      else if (this.mode !== 'paused') this.sound.wake();
+    });
     addEventListener('resize', () => this.resize());
 
     // 舊存檔可能已經符合一些成就
@@ -171,6 +182,7 @@ class App {
     this.place = to;
     $('street').innerHTML = BACKDROPS[to]();
     this.scene.travel(to);
+    this.scene.fair.scan(to, this.scene.density);
     this.game = this.backdrop();
     this.showParty();
   }
@@ -185,6 +197,7 @@ class App {
     const { config, seed, allies } = today ?? { config: usual, seed: Date.now(), allies: usual.ally.seats.length };
     this.game = new Game({ seed, config, allies, fair: !!today, playerCount: this.duo ? 2 : 1 });
     this.scene.duo = this.duo;
+    this.scene.fair.reset(true);
     this.hud.party(this.duo);
     this.feats.reset();
     this.won = [];
@@ -240,6 +253,8 @@ class App {
     this.sound.play(proud ? 'record' : 'over');
     this.desk.release();
     this.scene.clear();
+    this.scene.fair.reset(false);
+    if (proud) this.scene.fair.celebrate(7, this.scene.layout);
     this.game = this.backdrop();
     this.show('result');
   }
@@ -328,6 +343,7 @@ class App {
 
   private frame(delta: number): void {
     const { scene } = this;
+    this.perform();
     // 停格和慢動作時，遊戲和動畫一起變慢；準星照樣跟著手
     if (this.mode === 'playing') this.desk.steer(Math.min(delta, 100) / 1000, innerWidth, innerHeight);
     this.desk.players.forEach((c, i) => { scene.gunners[i]!.aim = { x: c.x * scene.density, y: c.y * scene.density }; });
@@ -349,6 +365,23 @@ class App {
     }
     scene.draw({ game: this.game, lead: this.mode === 'paused' ? 0 : this.lag / 1000, armed: this.mode === 'playing' || this.mode === 'paused', delta: this.mode === 'paused' ? 0 : pace });
     if (this.mode === 'playing') this.hud.update(this.game, this.hasFired, this.desk.players.map((c) => (this.duo ? c.firing : c.trigger)));
+  }
+
+  /** 配樂和燈光：看現在在做什麼、連擊多高 */
+  private perform(): void {
+    const { scene, game, sound, place } = this;
+    const tune = TUNES[place];
+    const playing = this.mode === 'playing' || this.mode === 'paused';
+    const mood: Mood = !playing ? 'menu' : game.boss.stage !== 'away' ? 'boss' : game.jackpot.active ? 'jackpot' : 'play';
+    // 雙人時看連擊比較高的那個人
+    const level = playing ? Math.max(...game.humans.map((p) => p.combo.times)) : 1;
+    if (this.mode !== 'paused') sound.conduct(tune, mood, level);
+    // 三拍子一小節亮一次，才不會閃太快
+    scene.beat = { pulse: sound.pulse, pace: paceOf(tune, mood) / (tune.beats === 3 ? 3 : 1), level };
+    const { wet } = scene.fair;
+    if (Math.abs(wet - this.wet) < 0.05 && (wet > 0 || this.wet === 0)) return;
+    this.wet = wet;
+    sound.rain(wet * 0.06);
   }
 
   private input(player: number): PlayerInput {
@@ -495,10 +528,21 @@ class App {
     this.showMute();
   }
 
+  /** 只關掉音樂，音效照舊 */
+  private toggleMusic(): void {
+    this.sound.music = !this.sound.music;
+    save('music', this.sound.music ? '1' : '0');
+    this.showMute();
+  }
+
   private showMute(): void {
-    const { muted } = this.sound;
-    $('mute').setAttribute('aria-pressed', String(muted));
-    $('mute').setAttribute('aria-label', muted ? '開啟聲音' : '關閉聲音');
+    const { muted, music } = this.sound;
+    for (const id of ['mute', 'menu-mute']) {
+      $(id).setAttribute('aria-pressed', String(muted));
+      $(id).setAttribute('aria-label', muted ? '開啟聲音' : '關閉聲音');
+    }
+    $('music').textContent = `音樂：${music ? '開' : '關'}`;
+    $('music').setAttribute('aria-pressed', String(music));
   }
 
   private resize(): void {
@@ -511,6 +555,7 @@ class App {
     // 街道比畫面四周各多 16 像素，震動時才不會露底
     const css = layoutFor(w, h);
     $('street').setAttribute('viewBox', streetViewBox({ ...css, width: w + 32, height: h + 32, cx: css.cx + 16, cy: css.cy + 16 }));
+    this.scene.fair.scan(this.place, density);
     if (this.duo && !this.roomy) this.pause();
     $<HTMLButtonElement>('resume').disabled = this.duo && !this.roomy;
     $('paused-note').hidden = !this.duo || this.roomy;

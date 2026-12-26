@@ -1,4 +1,4 @@
-// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules|feel|duo]
+// 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules|feel|duo|music]
 // 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準。cards 和 station 很看時間，要單獨跑；harbor 和 hill 各開三四頁，不要一起跑
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -1215,7 +1215,170 @@ async function duoKeys() {
   }
 }
 
+/** 音樂現在的樣子 */
+const tune = (page) => page.evaluate(() => {
+  const { sound, scene } = window.app;
+  const { band, ctx } = sound;
+  return { on: sound.pulse !== undefined, mood: band?.mood, level: band?.level, bpm: band?.tune?.bpm, state: ctx?.state, wet: scene.fair.wet };
+});
+
+async function music() {
+  const page = await open({ viewport: { width: 1000, height: 640 } });
+  check('音樂：還沒點過畫面不出聲', !(await tune(page)).on);
+  await page.click('#menu-mute');
+  await page.click('#menu-mute');
+  await until(page, () => window.app.sound.pulse !== undefined);
+  const menu = await tune(page);
+  check('音樂：選單輕輕地演奏', menu.on && menu.mood === 'menu', JSON.stringify(menu));
+  await page.click('#go-street');
+  await wait(300);
+  const street = await tune(page);
+  check('音樂：開始後換成完整的曲子', street.on && street.mood === 'play' && street.level === 1, JSON.stringify(street));
+  await page.evaluate(() => { window.app.game.players[0].combo.count = 20; });
+  await wait(150);
+  check('音樂：連擊高時加樂器', (await tune(page)).level >= 3, String((await tune(page)).level));
+
+  await page.keyboard.press('KeyP');
+  await wait(200);
+  check('音樂：暫停時停下來', (await tune(page)).state === 'suspended');
+  await page.click('#music');
+  await page.click('#resume');
+  await wait(300);
+  const off = await tune(page);
+  check('音樂：可以只關音樂、留著音效', !off.on && off.state === 'running' && !(await page.evaluate(() => window.app.sound.muted)), JSON.stringify(off));
+  check('音樂：會記住關掉', (await page.evaluate(() => localStorage.getItem('night-market-zombies.music'))) === '0');
+  await page.keyboard.press('KeyP');
+  await page.click('#music');
+  await page.click('#resume');
+  await until(page, () => window.app.sound.pulse !== undefined);
+  await page.keyboard.press('KeyM');
+  await wait(200);
+  check('音樂：靜音時全部停下來', !(await tune(page)).on && (await page.getAttribute('#menu-mute', 'aria-pressed')) === 'true');
+  await page.keyboard.press('KeyM');
+
+  await page.evaluate(() => { window.app.game.boss.clock = 999; });
+  await until(page, () => window.app.sound.band.mood === 'boss');
+  check('音樂：魔王出場換成緊張的', (await tune(page)).mood === 'boss');
+  await page.evaluate(() => window.app.finish());
+  await wait(200);
+  check('音樂：結束後回到輕輕的', (await tune(page)).mood === 'menu');
+  check('音樂：沒有錯誤訊息', page.problems.length === 0, page.problems.join('|'));
+  await page.context().close();
+}
+
+/** 每首曲子離線算出波形：不能破音，也要比槍聲小 */
+async function loudness() {
+  const page = await open({ viewport: { width: 700, height: 500 } });
+  for (const place of ['street', 'harbor', 'station', 'hill']) {
+    await page.click(`#go-${place}`);
+    await until(page, () => window.app.sound.pulse !== undefined);
+    const r = await page.evaluate(async () => {
+      const { sound } = window.app;
+      const { tune, constructor: Band } = sound.band;
+      class Offline extends OfflineAudioContext { constructor() { super(1, 22050 * 8, 22050); } get state() { return 'running'; } resume() { return Promise.resolve(); } }
+      const measure = async (ctx) => {
+        const data = (await ctx.startRendering()).getChannelData(0);
+        let [peak, loud, all] = [0, 0, 0];
+        for (let i = 0; i < data.length; i += 1100) {
+          let sum = 0;
+          for (const v of data.subarray(i, i + 1100)) { sum += v * v; peak = Math.max(peak, Math.abs(v)); }
+          loud = Math.max(loud, Math.sqrt(sum / 1100));
+          all += sum;
+        }
+        return { peak, loud, mean: Math.sqrt(all / data.length) };
+      };
+      const Real = window.AudioContext;
+      let made;
+      window.AudioContext = function () { return (made = new Offline()); };
+      const effect = async (name) => {
+        const one = new sound.constructor(false);
+        one.unlock();
+        one.play(name);
+        return measure(made);
+      };
+      const [pistol, coin] = [await effect('pistol'), await effect('coin')];
+      window.AudioContext = Real;
+      const list = {};
+      for (const [mood, level] of [['play', 1], ['play', 3], ['boss', 1], ['jackpot', 1]]) {
+        const ctx = new Offline();
+        const out = new GainNode(ctx, { gain: sound.out.gain.value });
+        out.connect(ctx.destination);
+        const band = new Band(ctx, out, sound.noise);
+        band.play(tune, mood, level);
+        band.tick(8);
+        list[mood + level] = await measure(ctx);
+      }
+      return { pistol, coin, list };
+    });
+    const all = Object.values(r.list);
+    const text = (key) => all.map((v) => v[key].toFixed(3)).join('、');
+    check(`音量：${place} 不破音，平均不超過槍聲、最大聲不超過投幣聲`, all.every((v) => v.peak < 0.5 && v.mean > 0.005 && v.mean <= r.pistol.loud && v.loud <= r.coin.loud), `槍 ${r.pistol.loud.toFixed(3)}，平均 ${text('mean')}；投幣 ${r.coin.loud.toFixed(3)}，最大 ${text('loud')}`);
+    await page.evaluate(() => window.app.finish());
+    await wait(900);
+    await page.click('#switch');
+  }
+  await page.context().close();
+}
+
+async function weather() {
+  const page = await open({ viewport: { width: 1000, height: 640 } });
+  await page.click('#go-harbor');
+  await page.evaluate(() => { window.app.scene.fair.rainIn = 0; });
+  await until(page, () => window.app.scene.fair.wet > 0.9);
+  const rain = await page.evaluate(() => { const f = window.app.scene.fair; return { drops: f.drops.length, volume: window.app.sound.drizzle?.gain.value, beacon: !!f.beacon, lamps: f.lamps.length, signs: f.signs.length }; });
+  check('聲光：下雨有雨滴和雨聲，漁港有燈塔的光', rain.drops > 20 && rain.volume > 0.02 && rain.beacon && rain.lamps > 5 && rain.signs > 2, JSON.stringify(rain));
+  await page.screenshot({ path: `${out}/聲光-雨.png` });
+  await page.evaluate(() => { window.app.scene.fair.rainLeft = 0; });
+  await until(page, () => window.app.scene.fair.wet === 0);
+  check('聲光：雨會停', await page.evaluate(() => window.app.scene.fair.wet === 0));
+
+  // 燈光一秒最多亮三次，避免閃得不舒服
+  const flashes = await page.evaluate(() => new Promise((done) => {
+    const { fair } = window.app.scene;
+    window.app.scene.game.loop.wake();
+    let [n, up, low, high] = [0, false, 1, 0];
+    const t0 = performance.now();
+    const look = () => {
+      const a = fair.lamps[0].img.alpha;
+      if (!up && a > low + 0.08) { up = true; n++; high = a; } else if (up && a < high - 0.08) { up = false; low = a; }
+      [low, high] = [Math.min(low, a), Math.max(high, a)];
+      if (performance.now() - t0 < 5000) requestAnimationFrame(look); else done(n / 5);
+    };
+    look();
+  }));
+  check('聲光：燈一秒亮不到三次', flashes > 0.2 && flashes < 3, `每秒 ${flashes} 次`);
+  check('聲光：沒有錯誤訊息', page.problems.length === 0, page.problems.join('|'));
+  await page.context().close();
+}
+
+async function fireworks() {
+  const page = await open({ viewport: { width: 1000, height: 640 } });
+  await page.click('#go-hill');
+  await until(page, () => window.app.scene.fair.sparks.length > 0);
+  check('聲光：山城會放煙火', await page.evaluate(() => window.app.scene.fair.sparks.length > 0));
+  await page.evaluate(() => window.app.finish());
+  await wait(900);
+  await page.click('#switch');
+  await page.click('#go-station');
+  await page.evaluate(() => { const { scene } = window.app; scene.fair.celebrate(5, scene.layout); });
+  await wait(700);
+  const paper = await page.evaluate(() => [window.app.scene.fair.papers.length, window.app.scene.fair.queue.length]);
+  check('聲光：車站撒彩紙，不放煙火', paper[0] > 20 && paper[1] === 0, String(paper));
+  await page.screenshot({ path: `${out}/聲光-彩紙.png` });
+  await page.context().close();
+
+  const calm = await open({ viewport: { width: 1000, height: 640 }, reducedMotion: 'reduce' });
+  await calm.click('#go-harbor');
+  await calm.evaluate(() => { const { scene } = window.app; scene.fair.rainIn = 0; scene.fair.celebrate(5, scene.layout); });
+  const seen = new Set();
+  for (let i = 0; i < 12; i++) { seen.add(await calm.evaluate(() => window.app.scene.fair.lamps[0].img.alpha.toFixed(3))); await wait(90); }
+  const still = await calm.evaluate(() => { const f = window.app.scene.fair; return f.wet === 0 && f.queue.length === 0 && f.sparks.length === 0; });
+  check('聲光：減少動態效果時燈不閃、不下雨、不放煙火', still && seen.size === 1, [...seen].join('、'));
+  await calm.context().close();
+}
+
 const groups = {
+  music: [music, loudness, weather, fireworks],
   duo: [() => duoTouch('雙人平板', { width: 1180, height: 820 }, 'street'), () => duoTouch('雙人小平板', { width: 900, height: 560 }, 'hill'), duoKeys],
   feel: [feel, feelMore],
   cards: [cards, () => cardsTouch('選牌直式', { width: 375, height: 553 }), () => cardsTouch('選牌橫式', { width: 667, height: 375 })],

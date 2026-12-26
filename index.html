@@ -66,6 +66,9 @@
 
 <div id="menu">
   <section id="title">
+    <button id="menu-mute" type="button" aria-label="關閉聲音" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9Z"/><path class="on" d="M16 8q4 4 0 8M18.5 5q7 7 0 14" /><path class="off" d="M16 9l6 6M22 9l-6 6"/></svg>
+    </button>
     <h1><span>夜</span><span>市</span><span>殭</span><span>屍</span></h1>
     <p id="tagline">按住連發，打破空投拿強力武器，<br>點亮三盞燈籠，射氣球抱走大獎。</p>
     <div id="tagline-duo" hidden>
@@ -94,7 +97,10 @@
     <h2>暫停中</h2>
     <ul id="paused-perks" aria-label="這局的強化"></ul>
     <p id="paused-note" hidden>雙人同樂要橫著玩，把螢幕轉回來就能繼續</p>
-    <button class="go" id="resume" type="button">繼續</button>
+    <div class="actions">
+      <button class="go" id="resume" type="button">繼續</button>
+      <button class="go plain" id="music" type="button">音樂：開</button>
+    </div>
   </section>
   <section id="shop" class="book" hidden>
     <header><button type="button" class="back" aria-label="返回">‹</button><h2>彩票兌獎所</h2><p>錢包 <span><b id="shop-tickets">0</b> 張</span></p></header>
