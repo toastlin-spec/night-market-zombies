@@ -32,7 +32,7 @@ function walkers(d: Daily, accuracy: number): { street: string[]; door: string[]
   }
   return { street, door };
 }
-const day = (rule: RuleId, place: SceneId) => days(28).map(dailyOf).find((d) => d.rule === rule && d.place === place)!;
+const day = (rule: RuleId, place: SceneId) => days(56).map(dailyOf).find((d) => d.rule === rule && d.place === place)!;
 
 describe('每天的題目', () => {
   it('同一天一定是同一題，星期決定規則', () => {
@@ -40,9 +40,9 @@ describe('每天的題目', () => {
     expect(days(7).map((d) => dailyOf(d).rule)).toEqual(['combo', 'crowd', 'lonely', 'shotgun', 'rocket', 'giants', 'feast']);
   });
 
-  it('28 天把七種規則和四個場景全部輪過一次，每天的種子都不同', () => {
-    const list = days(28).map(dailyOf);
-    expect(new Set(list.map((d) => `${d.rule} ${d.place}`)).size).toBe(28);
+  it('56 天把七種規則和八個場景全部輪過一次，每天的種子都不同', () => {
+    const list = days(56).map(dailyOf);
+    expect(new Set(list.map((d) => `${d.rule} ${d.place}`)).size).toBe(56);
     expect(new Set(days(400).map((d) => dailyOf(d).seed)).size).toBe(400);
   });
 
@@ -52,7 +52,7 @@ describe('每天的題目', () => {
 
   it('每一題都有達標張數，而且不會動到原本的場景', () => {
     const before = JSON.stringify(SCENES);
-    for (const d of days(28).map(dailyOf)) expect(d.goal).toBeGreaterThanOrEqual(100);
+    for (const d of days(56).map(dailyOf)) expect(d.goal).toBeGreaterThanOrEqual(100);
     expect(JSON.stringify(SCENES)).toBe(before);
   });
 });

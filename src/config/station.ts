@@ -47,6 +47,8 @@ export interface Route {
   kinds: Walker[];
   /** 從車門出來，只有列車開門時才走 */
   door?: true;
+  /** 站在小火車上，每秒走多遠；沒寫就照怪自己的步速走 */
+  ride?: number;
 }
 type Spots = { x: number; y: number; dist: number }[];
 

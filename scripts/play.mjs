@@ -1,6 +1,6 @@
 // 用真的瀏覽器玩一局並檢查各種狀況：node scripts/play.mjs <網址> <輸出資料夾> [play|special|harbor|station|hill|cards|book|pages|daily|rules|feel|duo|room|music]
 // 分組執行；頁面同時開太多會讓遊戲時間變慢，結果不準。cards 和 station 很看時間，要單獨跑；harbor 和 hill 各開三四頁，不要一起跑
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const { chromium, devices } = createRequire('/')('playwright');
 const [url, out, only] = process.argv.slice(2);
@@ -88,7 +88,9 @@ async function desktop() {
   check('電腦：畫面物件有重複利用', objects < 400, `${objects} 個`);
   check('電腦：空投給了強力武器', guns >= 1, `${guns} 次`);
   const mates = await page.$$eval('#seats b', (els) => els.map((el) => Number(el.textContent)));
-  check('電腦：三個隊友都有賺到彩票', mates.length === 3 && mates.every((n) => n > 0), mates.join('、'));
+  // 隊友多久打中一次是隨機的，十幾秒內可能有人還沒開張；看計分板和帳本一不一樣
+  const books = await page.evaluate(() => window.app.game.players.slice(1).map((p) => p.ledger.tickets));
+  check('電腦：隊友有賺到彩票，計分板和帳本一致', mates.length === 3 && mates.reduce((a, b) => a + b) > 0 && mates.every((n, i) => n <= books[i] && n >= books[i] - 8), `${mates.join('、')}｜${books.join('、')}`);
 
   await page.keyboard.press('KeyP');
   await page.mouse.up();
@@ -421,7 +423,7 @@ async function station(name, options) {
   await wait(60);
   const { blocks, at } = await page.evaluate(() => ({ blocks: [...window.app.scene.actors.values()].filter((a) => a.ice).length, at: window.app.game.time }));
   check(`${name}：冰爆槍把一圈怪凍住`, froze > 0 && blocks > 0, `${froze} 隻、${blocks} 塊冰`);
-  await page.waitForFunction((t) => window.app.game.time > t + 2.8, at, { timeout: 20000, polling: 30 });
+  await page.waitForFunction((t) => window.app.game.time > t + 3.8, at, { timeout: 20000, polling: 30 });
   const thawed = await page.evaluate(() => ({ frozen: window.app.game.targets.filter((t) => t.frozen).length, ice: [...window.app.scene.actors.values()].filter((a) => a.ice).length }));
   check(`${name}：冰會化掉`, thawed.frozen === 0 && thawed.ice === 0, JSON.stringify(thawed));
 
@@ -804,7 +806,10 @@ async function shopping() {
   await settled(page);
   const after = await profile(page);
   const got = Number(await page.textContent('#result-tickets'));
-  check('結算：彩票存進錢包', before.tickets === 188 && after.tickets === 188 + got, `188 + ${got} = ${after.tickets}`);
+  // 這一局剛好達成的成就也會送彩票
+  const prizes = Object.fromEntries([...readFileSync(new URL('../src/config/feats.ts', import.meta.url), 'utf8').matchAll(/^  (\w+): \{ name.*? reward: (\d+)/gm)].map((m) => [m[1], Number(m[2])]));
+  const feats = after.feats.filter((id) => !before.feats.includes(id)).reduce((n, id) => n + prizes[id], 0);
+  check('結算：彩票存進錢包', before.tickets === 188 && after.tickets === 188 + got + feats, `188 + ${got} + 成就 ${feats} = ${after.tickets}`);
   const found = Object.keys(after.beaten).sort();
   check('圖鑑：打倒的怪和魔王都解鎖', found.includes('tea') && kills.split(',').filter((k) => k !== 'crate').every((k) => found.includes(k)), found.join());
   check('結算：第一次打倒的有「新」標記', (await page.$$('#result .fresh')).length === found.filter((k) => k !== 'tea').length);

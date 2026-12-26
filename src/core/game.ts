@@ -1,8 +1,9 @@
 import { hypot } from './calc';
 import { Ally } from './ally';
 import { CONFIG, type GameConfig, type MonsterKind, type PerkId, type SpecialWeapon, type TargetKind, type WeaponKind } from '../config';
+import { RAIL } from '../config/railway';
 import type { Route } from '../config/station';
-import { createBoss, Gallery, Seer, TeaBoss, type AnyBoss } from './boss';
+import { createBoss, Gallery, Seer, TeaBoss, Tree, type AnyBoss } from './boss';
 import { inCircle, isMonster, pickTarget, weakAt, within } from './geometry';
 import { Jackpot } from './jackpot';
 import { Combo } from './combo';
@@ -12,8 +13,9 @@ import { Perks, type Offer } from './perks';
 import { createRng, type Rng } from './rng';
 import { Launcher } from './rocket';
 import { advance, between } from './route';
+import { Springs } from './springs';
 import { Train } from './train';
-import type { Aim, CrateReward, GameEvent, PlayerInput, Spot, Target } from './types';
+import type { Aim, CrateReward, GameEvent, PlayerInput, Spot, Target, TrainStage } from './types';
 
 export const TICKS_PER_SECOND = 60;
 const DT = 1 / TICKS_PER_SECOND;
@@ -58,6 +60,7 @@ interface Blast {
   radius: number;
   damage: number;
   small?: true;
+  steam?: true;
 }
 
 /** 一群怪裡還沒出場的，依序從同一個地方走出來 */
@@ -72,6 +75,7 @@ export class Game {
   readonly boss: AnyBoss;
   readonly jackpot: Jackpot;
   readonly train: Train | undefined;
+  readonly springs: Springs | undefined;
   targets: Target[] = [];
   phase: 'playing' | 'over' = 'playing';
   /** 等玩家選強化時，整條街停住 */
@@ -96,6 +100,8 @@ export class Game {
   /** 點亮燈籠後排隊等著選強化的玩家 */
   private picks: number[] = [];
   private offerIn: number;
+  /** 起過幾陣風，決定往哪一邊吹 */
+  private gusts = 0;
   /** 隊友合計打倒幾隻，請客用 */
   private helped = 0;
 
@@ -108,6 +114,7 @@ export class Game {
     this.boss = createBoss(this.config, stream(4));
     this.jackpot = new Jackpot(this.config, stream(5));
     this.train = this.config.train && new Train(this.config.train, this.config.prefillSeconds);
+    this.springs = this.config.springs && new Springs(this.config.springs, this.config.camera);
     this.crateIn = this.rollCrateGap();
     this.airdropIn = this.config.airdrop.every;
     this.overIn = this.config.overDelay;
@@ -192,6 +199,7 @@ export class Game {
     const sidle = spec?.sidle;
     const aside = at.from === 'side' || sidle !== undefined;
     const edge = Math.sign(lane || 1) * side.x;
+    const aloft = spec?.aloft;
     const size = spec?.grow?.[0] ?? 1;
     const start = air ? airdrop.dist : aside ? side.minDist + rng() * (side.maxDist - side.minDist) : street.far;
     const target: Target = {
@@ -200,7 +208,7 @@ export class Game {
       hp: body.hp,
       x: sidle !== undefined ? at.x ?? edge : aside ? edge : lane,
       lane: sidle !== undefined ? -edge : lane,
-      y: at.y ?? (air ? airdrop.fromY : 0),
+      y: at.y ?? (air ? airdrop.fromY : aloft ? aloft[0] + rng() * (aloft[1] - aloft[0]) : 0),
       dist: at.dist ?? start,
       w: body.w * size,
       h: body.h * size,
@@ -218,7 +226,7 @@ export class Game {
   enter(kind: TargetKind, route: Route, t: number): Target {
     const path = between(route.rails, t);
     const target = this.spawn(kind, path[0]!);
-    target.walk = { path, leg: 1 };
+    target.walk = { path, leg: 1, ...(route.ride !== undefined && { ride: route.ride }) };
     return target;
   }
 
@@ -286,7 +294,11 @@ export class Game {
 
   private updateSpawns(): void {
     const { spawn, routes } = this.config;
-    if (routes) this.updateQueue(routes);
+    const stage = this.train?.tick(DT);
+    if (stage) this.events.push({ type: 'train', stage });
+    if (stage === 'open') this.gusts++;
+    if (routes) this.updateQueue(routes, stage);
+    this.springs?.tick(DT).forEach((index) => this.events.push({ type: 'valve', index, stage: 'ready' }));
     this.spawnIn -= DT;
     if (this.spawnIn <= 0 && this.groundCount() < spawn.cap) {
       this.spawnIn = spawn.every;
@@ -322,14 +334,12 @@ export class Game {
   }
 
   /** 列車開門或天燈齊放時，每個門放出幾隻；整體出怪的速度不變 */
-  private updateQueue(routes: readonly Route[]): void {
-    const stage = this.train?.tick(DT);
-    if (stage) this.events.push({ type: 'train', stage });
+  private updateQueue(routes: readonly Route[], stage: TrainStage | undefined): void {
     if (stage === 'open') {
       const { crowd } = this.train!.spec;
       for (const route of routes) {
         if (!route.door) continue;
-        for (let i = 0; i < crowd; i++) this.line(route.kinds[Math.floor(this.crowd() * route.kinds.length)]!, 1, route, 0.4 + i * 0.9, this.crowd);
+        for (let i = 0; i < crowd; i++) this.line(route.kinds[Math.floor(this.crowd() * route.kinds.length)]!, 1, route, route.ride ? (i * RAIL.car) / route.ride : 0.4 + i * 0.9, this.crowd);
         this.spawnIn += crowd * this.config.spawn.every;
       }
     }
@@ -362,7 +372,7 @@ export class Game {
   }
 
   private updateTargets(): void {
-    const { street, airdrop, side } = this.config;
+    const { street, airdrop, side, gust } = this.config;
     const gone: Target[] = [];
     for (const t of this.targets) {
       t.age += DT;
@@ -374,17 +384,22 @@ export class Game {
         if (t.stay > 1e-9) continue;
         gone.push(t);
         this.events.push({ type: 'boss', stage: 'gone' });
-      } else if (t.frozen) {
+      } else if (t.frozen && !t.walk?.ride) {
         t.frozen = Math.max(0, t.frozen - DT);
       } else if (t.walk) {
+        // 站在車上的就算結冰，也跟著車走
+        if (t.frozen) t.frozen = Math.max(0, t.frozen - DT);
         const { leg, ...at } = advance(t, t.walk, this.paceOf(t) * DT, street.depthScale);
         Object.assign(t, at);
         t.walk.leg = leg;
         if (leg >= t.walk.path.length) gone.push(t);
       } else {
-        t.dist -= t.speed * DT;
+        if (gust) this.blow(t, gust);
+        // 飄在半空中就不往前走
+        if (!t.y || t.pace !== undefined) t.dist -= t.speed * DT;
         const off = t.lane - t.x;
-        if (off !== 0) t.x += Math.sign(off) * Math.min(Math.abs(off), (t.pace ?? side.speed) * DT);
+        const pace = t.pace !== undefined ? t.pace * (gust && this.wind ? gust.faster : 1) : gust && Math.abs(t.x) <= street.halfWidth ? (this.wind ? 0 : gust.back) : side.speed;
+        if (off !== 0) t.x += Math.sign(off) * Math.min(Math.abs(off), pace * DT);
         if (t.dist <= street.near || (t.pace !== undefined && t.x === t.lane)) gone.push(t);
       }
     }
@@ -394,8 +409,28 @@ export class Game {
     }
   }
 
+  /** 現在往哪一邊吹：-1 是左、1 是右、0 是沒有風 */
+  get wind(): -1 | 0 | 1 {
+    return !this.config.gust || this.train?.stage !== 'open' ? 0 : this.gusts % 2 ? 1 : -1;
+  }
+
+  /** 陣風：地上的怪被吹到同一邊擠成一堆，雨傘人飄起來 */
+  private blow(t: Target, { push, lift, drop }: NonNullable<GameConfig['gust']>): void {
+    if (t.pace !== undefined || !isMonster(t.kind)) return;
+    const { wind } = this;
+    if (wind) {
+      // 每隻停在離路邊不一樣遠的地方，才不會疊在一起
+      const edge = this.config.street.halfWidth - 230 * ((t.id * 0.618) % 1);
+      const left = edge - t.x * wind;
+      if (left > 0) t.x += wind * Math.min(left, push * DT);
+    }
+    const { float } = this.config.monsters[t.kind];
+    if (float) t.y = wind ? Math.min(float, t.y + lift * DT) : Math.max(0, t.y - drop * DT);
+  }
+
   /** 沿路線走的怪每秒走多遠；橄欖球員血越少越快，舞獅停一下撲一下 */
   paceOf(t: Target): number {
+    if (t.walk?.ride) return t.walk.ride;
     if (!isMonster(t.kind)) return this.config.crate.pace;
     const { pace = 0, charge = 0, hp, pounce } = this.config.monsters[t.kind];
     if (pounce) return this.leaping(t) ? (pace * (pounce[0] + pounce[1])) / pounce[1] : 0;
@@ -408,14 +443,22 @@ export class Game {
     return !!pounce && t.age % (pounce[0] + pounce[1]) >= pounce[0];
   }
 
+  /** 捕手正舉著手套 */
+  guarding(t: Target): boolean {
+    const guard = isMonster(t.kind) ? this.config.monsters[t.kind].guard : undefined;
+    return !!guard && !t.frozen && t.age % (guard[0] + guard[1]) >= guard[0];
+  }
+
   private updateBoss(inputs: readonly PlayerInput[]): void {
     const { boss } = this;
     if (boss.stage === 'tap') {
       for (const player of this.humans) {
         const input = inputs[player.index];
         if (boss instanceof Gallery) {
-          const arm = boss.active && this.freeShot(player, input, boss.rate) ? boss.shoot(input) : undefined;
+          if (!boss.active || !this.freeShot(player, input, boss.rate)) continue;
+          const arm = boss.shoot(input);
           if (arm !== undefined) this.hitBoss(player, { arm });
+          else if (boss instanceof Tree && boss.wary) this.scold(player, boss);
         } else if (boss instanceof TeaBoss) for (let n = boss.strikes(input, DT, player.index); n > 0 && boss.active; n--) this.hitBoss(player);
       }
     }
@@ -425,6 +468,13 @@ export class Game {
     if (stage === 'broken') this.lightLamp(this.behindInPerks());
     // 剛才還在連點，先停一下才不會浪費子彈
     if (stage !== 'tap') this.rest(this.config.boss.restSeconds);
+  }
+
+  /** 神木瞪著的時候開槍，少算一下、停手一會兒 */
+  private scold(player: Player, boss: Tree): void {
+    boss.scold();
+    player.cooldown = Math.round(TICKS_PER_SECOND * this.config.tree.caught);
+    this.events.push({ type: 'caught', player: player.index, hits: boss.hits });
   }
 
   private hitBoss(player: Player, extra: { arm?: number } = {}): void {
@@ -595,7 +645,13 @@ export class Game {
     };
     for (const offset of spec.bullets) {
       const u = input.u + offset;
-      const target = pickTarget(this.targets, u, input.v, this.config.aimRadius, this.config.camera);
+      let target = pickTarget(this.targets, u, input.v, this.config.aimRadius, this.config.camera);
+      const valve = player.ally ? undefined : this.springs?.at(u, input.v, this.config.aimRadius, target?.dist);
+      if (valve !== undefined) {
+        target = undefined;
+        land();
+        this.turn(player, valve);
+      }
       bullets.push(target ? { u, v: input.v, hit: target.id } : { u, v: input.v });
       const caught = weapon === 'firework' ? this.sparkle(player, { u, v: input.v }, target, firework.radius, mark) : [];
       // 先記連擊再扣血，剛好升級的這一發就算新的倍數
@@ -604,8 +660,9 @@ export class Game {
       if (!target) continue;
       const near = !isMonster(target.kind) ? [] : weapon === 'lightning' ? this.chainFrom(target, chain) : weapon === 'ice' ? this.freeze(player, target, ice, mark) : [];
       const behind = weapon === 'pistol' ? this.behind(player, target, { u, v: input.v }) : [];
-      const weak = !player.ally && this.hitsWeak(target, u, input.v);
-      this.damage(player, target, spec.damage * (weak ? this.config.weak.times : 1), false, weak);
+      const weak = !player.ally && !this.guarding(target) && this.hitsWeak(target, u, input.v);
+      if (!weak && this.guarding(target)) this.events.push({ type: 'hit', player: player.index, id: target.id, damage: 0, blocked: true });
+      else this.damage(player, target, spec.damage * (weak ? this.config.weak.times : 1), false, weak);
       for (const t of near) this.damage(player, t, weapon === 'ice' ? ice.damage : chain.damage);
       for (const t of behind) this.damage(player, t, spec.damage);
       if (weapon === 'pistol') this.leak(player, target);
@@ -617,6 +674,15 @@ export class Game {
     const { times } = player.combo;
     const count = player.combo.miss();
     if (count > 0 && times > 1) this.events.push({ type: 'combo', player: player.index, times: 1, count });
+  }
+
+  /** 打中溫泉開關；打開後熱水噴出來，附近的怪算這個人打倒的 */
+  private turn(player: Player, index: number): void {
+    const springs = this.springs!;
+    const { spots, delay, radius, damage } = springs.spec;
+    const open = springs.hit(index);
+    this.events.push({ type: 'valve', index, stage: open ? 'open' : 'hit' });
+    if (open) this.blasts.push({ player, byRocket: false, ...spots[index]!.vent, y: 0, left: delay, radius, damage, steam: true });
   }
 
   /** 竹籤穿透：同一個位置上，後面的幾隻 */
@@ -764,7 +830,7 @@ export class Game {
     if (due.length === 0) return;
     this.blasts = this.blasts.filter((b) => b.left > 0);
     for (const b of due) {
-      this.events.push({ type: 'explode', x: b.x, y: b.y, dist: b.dist, ...(b.small && { small: b.radius }) });
+      this.events.push({ type: 'explode', x: b.x, y: b.y, dist: b.dist, ...(b.small && { small: b.radius }), ...(b.steam && { steam: true as const }) });
       for (const t of within(this.targets, b, b.radius, this.config.street)) this.damage(b.player, t, b.damage, b.byRocket);
     }
   }

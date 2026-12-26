@@ -88,7 +88,7 @@ describe('成就', () => {
   it('圖鑑、魔王、場景、兌換和每日挑戰從存檔算', () => {
     const { profile } = setup();
     for (const id of DEX_IDS) beat(profile, id);
-    profile.places.push('street', 'harbor', 'station', 'hill');
+    profile.places.push(...(Object.keys(SCENES) as SceneId[]));
     profile.owned.push('turret-lantern');
     tally(profile, 'days', 7);
     expect(claim(profile).sort()).toEqual(['bosses', 'daily', 'dex', 'dress', 'stamps', 'trip']);

@@ -71,8 +71,8 @@ describe('第八階段加的存檔', () => {
 });
 
 describe('圖鑑', () => {
-  it('共 21 頁，每一頁都在某個場景遇得到；每個場景的怪和魔王都有一頁', () => {
-    expect(DEX_IDS).toHaveLength(21);
+  it('共 33 頁，每一頁都在某個場景遇得到；每個場景的怪和魔王都有一頁', () => {
+    expect(DEX_IDS).toHaveLength(33);
     for (const id of DEX_IDS) expect(placesOf(id).length, id).toBeGreaterThan(0);
     for (const place of Object.keys(SCENES) as SceneId[]) for (const id of [...Object.keys(SCENES[place].spawn.weights), SCENES[place].boss.kind]) expect(DEX_IDS).toContain(id);
   });

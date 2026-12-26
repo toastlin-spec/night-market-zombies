@@ -34,7 +34,8 @@ export class Bot {
     const coin = player.ledger.ammo === 0;
     if (game.boss instanceof Gallery && game.boss.active) {
       if (player.cooldown <= 1) this.aim = this.rng() < this.accuracy * ARM_EASE ? game.boss.open[0] ?? MISS : MISS;
-      return { u: this.aim.u, v: this.aim.v, trigger: true, coin };
+      // 神木瞪過來時會停手，準度低的人比較常忘記
+      return { u: this.aim.u, v: this.aim.v, trigger: !game.boss.wary || this.rng() * 60 > 59.5 + this.accuracy * 0.5, coin };
     }
     if (game.boss.active) {
       return { ...this.aim, trigger: false, coin, taps: this.rng() < TAPS_PER_SECOND / 60 ? 1 : 0 };

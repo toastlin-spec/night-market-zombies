@@ -1,17 +1,21 @@
 import { HILL_ROUTES } from './hill';
+import { ONSEN_ROUTES, SPRINGS } from './onsen';
+import { RAIL_ROUTES } from './railway';
+import { STADIUM_ROUTES } from './stadium';
 import { floor, ROOM, ROUTES, STATION_CAMERA, STATION_DEPTH, type Route } from './station';
 
 /** 所有遊戲數值。調整平衡只改這裡，改完跑 `npm run balance`。 */
 
 export type MonsterKind = 'office' | 'rider' | 'gas' | 'fat' | 'crab' | 'puffer' | 'lady' | 'dog' | 'bomb' | 'taxi' | 'rugby' | 'seer'
-  | 'tourist' | 'lantern' | 'miner' | 'cracker' | 'stilt' | 'lion';
+  | 'tourist' | 'lantern' | 'miner' | 'cracker' | 'stilt' | 'lion'
+  | 'catcher' | 'mascot' | 'umbrella' | 'sign' | 'boar' | 'squirrel' | 'bather' | 'barrel';
 export type TargetKind = MonsterKind | 'crate' | 'airdrop';
 export type SpecialWeapon = 'gatling' | 'shotgun' | 'lightning' | 'ice' | 'firework';
 export type WeaponKind = 'pistol' | SpecialWeapon;
 /** 三選一強化，只在這一局有效 */
 export type PerkId = 'ammo' | 'pierce' | 'chain' | 'long' | 'charge' | 'blast' | 'steady' | 'share';
-export type BossKind = 'tea' | 'octopus' | 'seer' | 'dragon';
-export type SceneId = 'street' | 'harbor' | 'station' | 'hill';
+export type BossKind = 'tea' | 'octopus' | 'seer' | 'dragon' | 'pitcher' | 'storm' | 'tree' | 'egg';
+export type SceneId = 'street' | 'harbor' | 'station' | 'hill' | 'stadium' | 'typhoon' | 'railway' | 'onsen';
 
 interface Body {
   hp: number;
@@ -41,6 +45,12 @@ export interface MonsterSpec extends Body {
   crackle?: boolean;
   /** 打倒後著火掉到地上，燒到底下的怪 */
   drops?: boolean;
+  /** 捕手：放下手套幾秒、舉起來擋幾秒；擋的時候子彈打不痛，爆炸還是會痛 */
+  guard?: [open: number, shut: number];
+  /** 雨傘人：起風時被吹到多高 */
+  float?: number;
+  /** 飛在半空中橫越的怪，離地高度的範圍 */
+  aloft?: [number, number];
   weak?: WeakSpot;
 }
 export interface WeaponSpec {
@@ -51,7 +61,7 @@ export interface WeaponSpec {
   damage: number;
 }
 
-/** 定時放出一批怪：車站是列車開門，山城是天燈齊放。單位是秒；first 是開局後多久來，crowd 是每個門放出幾隻 */
+/** 定時發生的事：車站是列車開門，山城是天燈齊放，球場是換局，颱風夜是陣風，高山是小火車經過。單位是秒；first 是開局後多久來，crowd 是每個門放出幾隻 */
 export interface TrainSpec { first: number; away: number; arrive: number; open: number; leave: number; crowd: number }
 
 export const CONFIG = {
@@ -76,6 +86,10 @@ export const CONFIG = {
   /** 有路線的場景，怪和箱子都沿路線走，不從街道盡頭走來 */
   routes: undefined as Route[] | undefined,
   train: undefined as TrainSpec | undefined,
+  /** 陣風，時刻照 train：每秒往一邊吹多遠、停了以後每秒走回來多遠、雨傘人每秒升降多高、飛天招牌快幾倍。一次往左一次往右 */
+  gust: undefined as { push: number; back: number; lift: number; drop: number; faster: number } | undefined,
+  /** 溫泉開關：射中 need 下就噴水，炸到附近的怪；之後要等 rest 秒。spots 是開關的位置，vent 是噴水的地方 */
+  springs: undefined as { spots: { x: number; y: number; dist: number; vent: { x: number; dist: number } }[]; r: number; need: number; rest: number; delay: number; radius: number; damage: number } | undefined,
   /** 開局前先讓街道運轉幾秒，一開始就有怪可打 */
   prefillSeconds: 6,
 
@@ -97,6 +111,14 @@ export const CONFIG = {
     miner: { hp: 7, tickets: 3, cross: Infinity, pace: 115, w: 150, h: 268, weak: { x: 0.2, y: 0.95, r: 24 } },
     cracker: { hp: 9, tickets: 4, cross: Infinity, pace: 140, w: 140, h: 282, crackle: true, weak: { x: 0, y: 0.92, r: 27 } },
     stilt: { hp: 9, tickets: 4, cross: Infinity, pace: 165, w: 130, h: 325, weak: { x: 0.02, y: 0.28, r: 30 } },
+    catcher: { hp: 8, tickets: 4, cross: Infinity, pace: 120, guard: [1.5, 1.1], w: 180, h: 262, weak: { x: 0.04, y: 0.78, r: 31 } },
+    mascot: { hp: 16, tickets: 7, cross: Infinity, pace: 110, w: 220, h: 300, weak: { x: 0.03, y: 0.68, r: 31 } },
+    umbrella: { hp: 2, tickets: 2, cross: 12, w: 170, h: 290, float: 250 },
+    sign: { hp: 5, tickets: 4, cross: Infinity, sidle: 330, aloft: [230, 420], w: 230, h: 130 },
+    boar: { hp: 9, tickets: 4, cross: Infinity, pace: 190, pounce: [0.8, 0.8], w: 240, h: 170, weak: { x: 0.36, y: 0.42, r: 30 } },
+    squirrel: { hp: 1, tickets: 2, cross: Infinity, pace: 330, group: 2, w: 190, h: 120 },
+    bather: { hp: 2, tickets: 1, cross: Infinity, pace: 150, w: 130, h: 260 },
+    barrel: { hp: 12, tickets: 5, cross: Infinity, pace: 105, w: 180, h: 270, weak: { x: 0, y: 0.9, r: 30 } },
     lion: { hp: 14, tickets: 6, cross: Infinity, pace: 150, pounce: [0.7, 0.6], w: 260, h: 230, weak: { x: 0.21, y: 0.71, r: 32, leap: 0.95 } },
   } as Record<MonsterKind, MonsterSpec>,
 
@@ -171,6 +193,18 @@ export const CONFIG = {
   /** 花燈龍：七節燈籠跟著龍頭在準星平面上游動，gap 是前後兩節差幾弧度；sway 是游的幅度，drift 是整條龍漂移的幅度。同時亮 lit 節，射中就熄掉、換別節亮；每射中一節就游快 hurry 倍，射中 need 節擊破。直式手機只看得到左右各 320 */
   dragon: { seconds: 8, rate: 4, need: 10, tickets: 2, bonus: 5, r: 36, segments: 7, gap: 0.38, lit: 2, hurry: 0.05, speed: 0.95, center: { u: 0, v: 105 }, sway: { u: 180, v: 95 }, drift: { u: 100, v: 65 } },
 
+  /** 投手魔王：同時最多 lit 顆球在飛，從 hand 飛到本壘附近，flight 秒到；r 是剛出手和到面前時的半徑，curve 是球路最多彎多少，wait 是兩球之間隔幾秒。打掉 need 顆擊破。落點左右各 reach.u */
+  pitcher: { seconds: 10, rate: 4, need: 10, tickets: 2, bonus: 5, lit: 2, flight: [1.9, 1.35] as [number, number], wait: 0.35, r: [9, 46] as [number, number], hand: { u: 62, v: -8 }, to: { u: 0, v: 190 }, reach: { u: 245, v: 95 }, curve: 90 },
+
+  /** 颱風眼：holes 個空隙繞著眼睛轉，離中心 orbit 遠；射中的空隙會關上 shut 秒，每射中 turn 下就反方向轉。射中 need 下擊破 */
+  storm: { seconds: 9, rate: 4, need: 12, tickets: 2, bonus: 3, r: 34, holes: 3, orbit: 98, speed: 1.35, hurry: 0.045, turn: 4, shut: 0.7, center: { u: 0, v: 105 }, drift: { u: 85, v: 40 } },
+
+  /** 神木魔王：一二三木頭人。背對 back 秒時打得到，turn 秒慢慢轉過來，瞪著看 watch 秒；瞪著的時候開槍會被抓到，扣一下、停手 caught 秒 */
+  tree: { seconds: 10, rate: 4, need: 11, tickets: 2, bonus: 3, r: 118, at: { u: 0, v: 95 }, back: [1.2, 2.2] as [number, number], turn: 0.4, watch: [0.9, 1.4] as [number, number], caught: 0.8 },
+
+  /** 溫泉蛋魔王：蛋殼有 rows 排、每排 columns 片，整顆蛋一直轉，只打得到正面的；打掉 need 片擊破。rows 是每排的高度和半徑 */
+  egg: { seconds: 10, rate: 4, need: 12, tickets: 2, bonus: 1, r: 35, columns: 7, front: 0.35, speed: 0.95, center: { u: 0, v: 100 }, rows: [{ v: -78, r: 92 }, { v: 4, r: 124 }, { v: 86, r: 108 }] },
+
   /** 算命仙：不停街，站在 at 停留 stay 秒；每一槍打中他，水晶球電附近 count 隻 */
   seer: { stay: 12, at: { x: 0, y: 0, dist: 2 }, radius: 480, count: 3, damage: 1 },
 
@@ -232,7 +266,7 @@ export const CONFIG = {
 export type GameConfig = typeof CONFIG;
 
 /** 車站裡和街道共用的怪，改成照步速沿路線走 */
-const { office, fat } = CONFIG.monsters;
+const { office, gas, fat } = CONFIG.monsters;
 
 /** 每個場景就是一份設定；漁港只換怪、任務和魔王，車站連鏡頭和走法都換 */
 export const SCENES: Record<SceneId, GameConfig> = {
@@ -271,5 +305,54 @@ export const SCENES: Record<SceneId, GameConfig> = {
     special: { ...CONFIG.special, guns: ['firework', 'firework', 'firework', 'gatling', 'shotgun', 'lightning'] },
     mission: { ...CONFIG.mission, big: ['fat', 'cracker', 'stilt', 'miner'], need: { tourist: 10, lantern: 5, miner: 3, cracker: 2, stilt: 2, fat: 1 } },
     boss: { ...CONFIG.boss, kind: 'dragon' },
+  },
+  stadium: {
+    ...CONFIG,
+    street: { ...CONFIG.street, near: 0 },
+    routes: STADIUM_ROUTES,
+    train: { first: 4, away: 11, arrive: 1.4, open: 3, leave: 0.6, crowd: 3 },
+    prefillSeconds: 11,
+    spawn: { ...CONFIG.spawn, weights: { office: 46, lady: 10, dog: 8, catcher: 12, gas: 9, mascot: 5, fat: 4 } },
+    monsters: { ...CONFIG.monsters, office: { ...office, pace: 150 }, gas: { ...gas, pace: 135 }, fat: { ...fat, pace: 115 } },
+    crate: { ...CONFIG.crate, every: 4, pace: 150, group: 3 },
+    mission: { ...CONFIG.mission, big: ['catcher', 'mascot', 'gas', 'fat'], need: { office: 8, lady: 6, dog: 6, catcher: 2, gas: 2, mascot: 1, fat: 1 } },
+    boss: { ...CONFIG.boss, kind: 'pitcher' },
+  },
+  typhoon: {
+    ...CONFIG,
+    street: { ...CONFIG.street, rise: 1 },
+    train: { first: 5, away: 6.5, arrive: 1, open: 2.4, leave: 0.6, crowd: 0 },
+    crate: { ...CONFIG.crate, every: 3.8 },
+    gust: { push: 340, back: 110, lift: 330, drop: 150, faster: 1.8 },
+    spawn: { ...CONFIG.spawn, weights: { office: 46, umbrella: 22, rider: 10, gas: 9, sign: 8, fat: 4 } },
+    special: { ...CONFIG.special, guns: ['lightning', 'lightning', 'lightning', 'gatling', 'shotgun', 'firework'] },
+    mission: { ...CONFIG.mission, big: ['gas', 'sign', 'fat'], need: { office: 10, umbrella: 5, rider: 4, gas: 2, sign: 2, fat: 1 } },
+    boss: { ...CONFIG.boss, kind: 'storm' },
+  },
+  railway: {
+    ...CONFIG,
+    street: { ...CONFIG.street, near: 0, rise: 1 },
+    routes: RAIL_ROUTES,
+    train: { first: 5, away: 9, arrive: 1.2, open: 6.5, leave: 0.5, crowd: 6 },
+    prefillSeconds: 11,
+    spawn: { ...CONFIG.spawn, weights: { tourist: 44, squirrel: 12, boar: 9, miner: 11, cracker: 8, fat: 4 } },
+    monsters: { ...CONFIG.monsters, fat: { ...fat, pace: 115 } },
+    crate: { ...CONFIG.crate, every: 4.2, pace: 150, group: 3 },
+    special: { ...CONFIG.special, guns: ['gatling', 'gatling', 'gatling', 'shotgun', 'ice', 'firework'] },
+    mission: { ...CONFIG.mission, big: ['boar', 'miner', 'cracker', 'fat'], need: { tourist: 10, squirrel: 5, boar: 2, miner: 2, cracker: 2, fat: 1 } },
+    boss: { ...CONFIG.boss, kind: 'tree' },
+  },
+  onsen: {
+    ...CONFIG,
+    street: { ...CONFIG.street, near: 0 },
+    routes: ONSEN_ROUTES,
+    springs: SPRINGS,
+    prefillSeconds: 11,
+    spawn: { ...CONFIG.spawn, weights: { bather: 50, lady: 9, tourist: 12, barrel: 11, stilt: 6, fat: 5 } },
+    monsters: { ...CONFIG.monsters, fat: { ...fat, pace: 115 } },
+    crate: { ...CONFIG.crate, every: 4.4, pace: 150, group: 3 },
+    special: { ...CONFIG.special, guns: ['shotgun', 'shotgun', 'shotgun', 'gatling', 'lightning', 'ice'] },
+    mission: { ...CONFIG.mission, big: ['barrel', 'stilt', 'fat'], need: { bather: 10, lady: 6, tourist: 4, barrel: 2, stilt: 1, fat: 1 } },
+    boss: { ...CONFIG.boss, kind: 'egg' },
   },
 };

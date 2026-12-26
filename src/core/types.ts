@@ -34,6 +34,8 @@ export interface Target {
 export interface Walk {
   readonly path: readonly Spot[];
   leg: number;
+  /** 站在小火車上：跟著車走，每秒走多遠 */
+  readonly ride?: number;
 }
 
 /** 準星平面上的一點 */
@@ -55,7 +57,7 @@ export interface PlayerInput extends Aim {
   pick?: number;
 }
 
-/** 山城的天燈齊放也用同一套時刻：arrive 是預告，open 是升空 */
+/** 天燈齊放、換局、陣風和小火車也用同一套時刻：arrive 是預告，open 是發生 */
 export type TrainStage = 'away' | 'arrive' | 'open' | 'leave';
 export type CrateReward = 'ammo' | SpecialWeapon;
 
@@ -70,16 +72,18 @@ export type GameEvent =
   | ({ type: 'spawn'; id: number; kind: TargetKind } & Spot)
   | { type: 'shot'; player: number; weapon: WeaponKind; bullets: { u: number; v: number; hit?: number }[]; evolved?: true }
   | { type: 'empty'; player: number }
-  /** weak：打中弱點 */
-  | { type: 'hit'; player: number; id: number; damage: number; weak?: true }
+  /** weak：打中弱點；blocked：被捕手的手套擋下 */
+  | { type: 'hit'; player: number; id: number; damage: number; weak?: true; blocked?: true }
   | { type: 'chain'; from: Spot; to: Spot[] }
   | { type: 'freeze'; player: number; at: Spot; ids: number[]; evolved?: true }
   | { type: 'shock'; player: number; id: number; to: (Spot & { id: number })[] }
   | { type: 'train'; stage: TrainStage }
   /** rocket：被導彈，或導彈引爆的爆炸打倒 */
   | ({ type: 'kill'; player: number; id: number; kind: MonsterKind; tickets: number; rocket?: true } & Spot)
-  /** small：天燈和鞭炮的爆炸比瓦斯桶小，值是半徑 */
-  | ({ type: 'explode'; small?: number } & Spot)
+  /** small：天燈和鞭炮的爆炸比瓦斯桶小，值是半徑；steam：溫泉噴出來的水柱 */
+  | ({ type: 'explode'; small?: number; steam?: true } & Spot)
+  /** 溫泉開關：打中一下、打開了、又能用了 */
+  | { type: 'valve'; index: number; stage: 'hit' | 'open' | 'ready' }
   | ({ type: 'fall'; seconds: number; ground: number } & Spot)
   | ({ type: 'firework'; player: number; evolved?: true } & Aim)
   | ({ type: 'open'; player: number; id: number; kind: 'crate' | 'airdrop'; reward: CrateReward; ammo: number } & Spot)
@@ -94,6 +98,8 @@ export type GameEvent =
   | ({ type: 'impact'; player: number } & Aim)
   | { type: 'boss'; stage: 'enter' | 'tap' | 'broken' | 'gone' }
   | { type: 'bossHit'; player: number; hits: number; tickets: number; arm?: number }
+  /** 神木轉過來了還開槍，被抓到 */
+  | { type: 'caught'; player: number; hits: number }
   | { type: 'mission'; player: number; tickets: number }
   | { type: 'lamp'; player: number; lamps: number }
   /** 倍數升級，或斷了（times 是 1）；count 是目前或剛斷掉的連擊數 */

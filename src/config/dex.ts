@@ -3,7 +3,7 @@ import { SCENES, type BossKind, type MonsterKind, type SceneId, type SpecialWeap
 /** 殭屍圖鑑。算命仙既是怪也是魔王，只算一頁 */
 export type DexId = MonsterKind | BossKind;
 
-export const PLACES: Record<SceneId, string> = { street: '夜市大街', harbor: '漁港碼頭', station: '地下車站', hill: '山城燈會' };
+export const PLACES: Record<SceneId, string> = { street: '夜市大街', harbor: '漁港碼頭', station: '地下車站', hill: '山城燈會', stadium: '夜間球場', typhoon: '颱風夜', railway: '高山小火車', onsen: '溫泉鄉' };
 
 /** weak：弱點在哪裡 */
 export const DEX: Record<DexId, { name: string; text: string; weak?: string }> = {
@@ -25,9 +25,21 @@ export const DEX: Record<DexId, { name: string; text: string; weak?: string }> =
   cracker: { name: '鞭炮人', text: '過年才會紅，所以他天天都當過年。倒下後連炸三次，一次比一次遠。', weak: '頭上的引信' },
   stilt: { name: '高蹺人', text: '站得高，看得遠，就是看不到腳下的階梯。', weak: '綁高蹺的繩子' },
   lion: { name: '舞獅', text: '走走停停不是在演，是前腳和後腳意見不合。趁牠停下來的時候打。', weak: '額頭的鏡子' },
+  catcher: { name: '捕手', text: '什麼球都接得住，包括你的子彈。等他放下手套再打。', weak: '面罩' },
+  mascot: { name: '吉祥物', text: '布偶裝裡面三十八度，已經分不清是汗還是淚。抱他一下，換一堆彩票。', weak: '鼻子' },
+  umbrella: { name: '雨傘人', text: '颱風天撐傘出門，下一秒就在別人家陽台。起風時會飄起來。' },
+  sign: { name: '飛天招牌', text: '「本店二十四小時營業」，現在連飛行中也營業。打下來彩票很多。' },
+  boar: { name: '山豬', text: '停下來是在瞄準，衝出去就不管方向了。', weak: '鼻子' },
+  squirrel: { name: '飛鼠', text: '從樹上滑下來偷你的便當，成功率百分之百。兩隻一組。' },
+  bather: { name: '泡湯客', text: '泡到忘記上班，毛巾是他最後的尊嚴。' },
+  barrel: { name: '木桶人', text: '整個人躲在木桶裡，只露出頭頂的毛巾。', weak: '頭頂的毛巾' },
   tea: { name: '珍奶魔王', text: '全糖正常冰，還加了三份珍珠。手速不夠快，連吸管都插不進去。' },
   octopus: { name: '章魚燒魔王', text: '八隻手同時翻章魚燒，就是沒有手收錢。只打亮著的那幾顆。' },
   dragon: { name: '花燈龍', text: '提燈比賽第一名，得獎後就不肯下台。追著亮起來的那兩節打。' },
+  pitcher: { name: '投手魔王', text: '九局下半，他還不肯退場。把球打掉，別讓球飛到面前。' },
+  storm: { name: '颱風眼', text: '氣象局說會轉彎，結果轉到夜市來。從雲的空隙射進去。' },
+  tree: { name: '神木魔王', text: '三千歲了還在玩一二三木頭人。他轉過來的時候，千萬別開槍。' },
+  egg: { name: '溫泉蛋魔王', text: '七十度泡了四十分鐘，蛋黃剛好，脾氣很差。把蛋殼一片片打掉。' },
 };
 
 export const DEX_IDS = Object.keys(DEX) as DexId[];

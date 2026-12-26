@@ -1,4 +1,4 @@
-import type { MonsterKind } from './index';
+import { OUT, pair, route, type Walker, type Way } from './ways';
 import type { Route } from './station';
 
 /** 山城的石階、平台和路線。規則和背景都用這一份，殭屍才會剛好走在石階上。x 是橫向，y 是離地高度，dist 是深度。 */
@@ -17,18 +17,6 @@ export const SLOPE = {
 };
 const { foot, ledge, back, top, arch, lane, rail } = SLOPE;
 
-type Walker = MonsterKind | 'crate';
-/** 路線上的一點，以及往兩側最多偏多少 */
-type Way = [x: number, y: number, dist: number, spread: number];
-const route = (kinds: Walker[], ways: Way[], door?: true): Route => {
-  const edge = (side: number) => ways.map(([x, y, dist, spread]) => ({ x: x + spread * side, y, dist }));
-  return { kinds, rails: [edge(-1), edge(1)], ...(door && { door }) };
-};
-/** 左右對稱的兩條 */
-const pair = (kinds: Walker[], ways: Way[], door?: true): Route[] => [1, -1].map((s) => route(kinds, ways.map(([x, y, dist, spread]) => [x * s, y, dist, spread]), door));
-
-/** 走過廣場，從鏡頭旁邊離開 */
-const OUT = (x: number, spread = 110): Way => [x, 0, 0.86, spread];
 const DOWN: Way[] = [[0, ledge.y, ledge.dist, 180], [0, foot.y, foot.dist, 200]];
 const crowd: Walker[] = ['tourist', 'miner', 'cracker', 'stilt', 'lion', 'fat'];
 

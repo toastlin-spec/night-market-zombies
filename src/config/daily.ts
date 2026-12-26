@@ -1,6 +1,6 @@
 import { CONFIG, SCENES, type GameConfig, type MonsterKind, type PerkId, type SceneId } from './index';
 
-/** 每日挑戰：星期決定規則，場景每天輪流，28 天才會重複；同一天每個人遇到的是同一批怪。 */
+/** 每日挑戰：星期決定規則，場景每天輪流，56 天才會重複；同一天每個人遇到的是同一批怪。 */
 export type RuleId = 'lonely' | 'shotgun' | 'rocket' | 'giants' | 'feast' | 'combo' | 'crowd';
 
 interface Rule {
@@ -27,38 +27,38 @@ export const RULES: Record<RuleId, Rule> = {
       monsters: Object.fromEntries(Object.entries(c.monsters).map(([kind, m]) => [kind, { ...m, tickets: m.tickets + 1 }])) as GameConfig['monsters'],
       perks: without(c, 'share'),
     }),
-    goal: { street: 340, harbor: 290, station: 290, hill: 230 },
+    goal: { street: 340, harbor: 290, station: 290, hill: 230, stadium: 250, typhoon: 250, railway: 250, onsen: 250 },
   },
   shotgun: {
     name: '散彈槍之夜', text: '一路都拿散彈槍，空投和箱子都送子彈',
     // 散彈槍開得慢，子彈照原本的給會打不完
     tweak: (c) => ({ ...c, only: 'shotgun', coins: 4, crate: { ...c.crate, ammo: 2 }, special: { ...c.special, guns: ['shotgun'], ammo: { ...c.special.ammo, shotgun: 6 } }, perks: without(c, 'pierce', 'chain', 'long') }),
-    goal: { street: 310, harbor: 330, station: 250, hill: 360 },
+    goal: { street: 310, harbor: 330, station: 250, hill: 360, stadium: 250, typhoon: 250, railway: 250, onsen: 250 },
   },
   rocket: {
     name: '導彈特賣', text: '導彈充能快兩倍',
     tweak: (c) => ({ ...c, rocket: { ...c.rocket, need: c.rocket.need / 2 } }),
-    goal: { street: 320, harbor: 330, station: 330, hill: 290 },
+    goal: { street: 320, harbor: 330, station: 330, hill: 290, stadium: 250, typhoon: 250, railway: 250, onsen: 250 },
   },
   giants: {
     name: '大怪出巡', text: '大隻的殭屍多三倍',
     tweak: (c) => ({ ...c, spawn: { ...c.spawn, weights: reweigh(c, (kind) => (giant(c, kind) ? 3 : 1)) } }),
-    goal: { street: 270, harbor: 230, station: 190, hill: 180 },
+    goal: { street: 270, harbor: 230, station: 190, hill: 180, stadium: 250, typhoon: 250, railway: 250, onsen: 250 },
   },
   feast: {
     name: '加菜日', text: '一開局先選兩張強化',
     tweak: (c) => ({ ...c, perks: { ...c.perks, opening: 2 } }),
-    goal: { street: 290, harbor: 290, station: 250, hill: 250 },
+    goal: { street: 290, harbor: 290, station: 250, hill: 250, stadium: 250, typhoon: 250, railway: 250, onsen: 250 },
   },
   combo: {
     name: '連擊派對', text: '連中 3 發就 2 倍，8 發 3 倍，15 發 4 倍',
     tweak: (c) => ({ ...c, combo: { steps: [3, 8, 15] } }),
-    goal: { street: 250, harbor: 220, station: 250, hill: 230 },
+    goal: { street: 250, harbor: 220, station: 250, hill: 230, stadium: 250, typhoon: 250, railway: 250, onsen: 250 },
   },
   crowd: {
     name: '夜市大塞車', text: '殭屍來得更快、更多',
     tweak: (c) => ({ ...c, spawn: { ...c.spawn, every: c.spawn.every * 0.65, cap: 32 } }),
-    goal: { street: 260, harbor: 240, station: 210, hill: 190 },
+    goal: { street: 260, harbor: 240, station: 210, hill: 190, stadium: 250, typhoon: 250, railway: 250, onsen: 250 },
   },
 };
 

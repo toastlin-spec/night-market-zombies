@@ -1,4 +1,4 @@
-import { CONFIG, type GameConfig } from '../src/config';
+import { CONFIG, SCENES, type GameConfig, type SceneId } from '../src/config';
 import { Game } from '../src/core/game';
 import { rectOf } from '../src/core/geometry';
 import type { GameEvent, PlayerInput, Target } from '../src/core/types';
@@ -31,3 +31,7 @@ export const of = <T extends GameEvent['type']>(ev: GameEvent[], type: T) =>
   ev.filter((e): e is Extract<GameEvent, { type: T }> => e.type === type);
 export const p = (g: Game) => g.players[0]!;
 export const GUNS = ['gatling', 'shotgun', 'lightning'] as const;
+/** 某個場景，但不會自己出怪，也沒有定時發生的事 */
+export const calm = (scene: SceneId, over: Partial<GameConfig> = {}): GameConfig => ({
+  ...SCENES[scene], spawn: { ...SCENES[scene].spawn, cap: 0 }, airdrop: { ...CONFIG.airdrop, every: Infinity }, train: undefined, prefillSeconds: 0, ...over,
+});
